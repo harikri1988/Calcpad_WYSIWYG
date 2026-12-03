@@ -26,6 +26,11 @@ the selected file's path to resolve relative `#include` and `#read` references,
 including nested includes. The native picker requires the Windows launcher.
 Choose **New .cpd** to start a blank worksheet.
 
+Values in an include such as `#include module.cpd #{3; 4}` replace the
+included file's `?{...}` input values in order, after local sections are
+excluded. Nested includes use their own value lists; remaining input fields
+retain their defaults.
+
 Image paths inside an included file are resolved relative to that file; if no
 file exists there, the path relative to the opened file is used. A missing image
 is left as is and does not stop the render. Each `<style>` block is applied as a
@@ -34,7 +39,21 @@ separate stylesheet, so an error in one does not disable the others.
 Select a rendered row to edit it; a conditional or loop opens as a complete
 source block, including inactive branches. Press Escape or leave the editor to
 recalculate. Other rows retain their previous output while editing and update
-after recalculation. Check **Show code everywhere** to edit the full source.
+after recalculation. Use **Display mode** to choose **Default** (the initial
+default, with adjacent hidden lines in expandable groups), **Working** (hidden lines in gray),
+**Full code** (the complete editable source), or **Report** (print output
+without hidden lines). Rendered views and Full code show
+source line numbers. Control-flow and table blocks are edited together, and
+their Working-view number identifies the start of the block.
+Previously saved display choices are retained. Explicit worksheet page breaks
+are marked in the editable rendered views. In Report, enable **Page view** to
+see the actual PDF pagination; this requires a local Chromium-family browser.
+**Equation style** defaults to **Worksheet**, preserving custom worksheet
+styles. Choose **Classic Calcpad** to use the classic variable, unit and math
+formatting in rendered views, Report, Page view and exported PDFs. This
+preference is saved locally and does not change worksheet source.
+**Export to PDF** downloads a PDF of the current source, including unsaved
+edits; it requires a local Chromium-family browser.
 **Download .cpd** saves a copy; it does not
 overwrite the opened file. Keep the command window open; Ctrl+C stops
 the launcher. If port 5174 is occupied, the launcher fails rather than using
@@ -53,8 +72,14 @@ modify the sample file.
 
 The WYSIWYG view is experimental. It uses the real Calcpad engine and displays
 local images, plots, macro output and worksheet CSS in an isolated frame.
-External images and worksheet scripts are blocked, and local images are limited
-to 10 MB per render. Script-driven interactive macros are therefore unavailable.
+External images and worksheet scripts are blocked. Local images are embedded in
+the preview; large images can increase memory use and slow down rendering.
+Script-driven interactive macros are therefore unavailable. The supported
+`toc.js` / `makeList` table-of-contents pattern is generated safely from
+worksheet headings without executing worksheet scripts. **Auto contents**
+adds a titled contents page with estimated page numbers for headings up to
+level 3 when no worksheet TOC is present; estimates may differ slightly from
+the final PDF pagination.
 Complex layouts may not match the standard editor exactly, and the focused and
 full-source textareas do not share an undo history. Unsaved changes are lost on
 reload unless downloaded. Because the browser cannot confirm that a download
@@ -85,7 +110,7 @@ npm ci
 npm run build
 ```
 
-Lines that produce no output (#hide regions, #def, includes of definitions) are grouped into short collapsed sections, up to six lines each, headed "Hidden: not printed in the final output". Expand a section to read its code and select a line to edit it. Only empty source lines appear as blank lines.
+Lines that produce no output (#hide regions, #def, includes of definitions) appear in gray in Working mode; select a line to edit it. Default mode groups consecutive hidden lines into collapsed sections; select a section to expand or collapse it and edit its lines. Empty source lines appear as blank lines.
 
 **Table cells.** Click a rendered table cell to edit that cell's source (Enter saves, Esc cancels). Cells are editable only when each `<td>`/`<th>` opens and closes on the same source line; otherwise use the "Edit table code" link above the table to edit the whole block.
 
@@ -93,4 +118,4 @@ Lines that produce no output (#hide regions, #def, includes of definitions) are 
 
 **Editing keys.** Ctrl+G toggles the letter before the caret (or the selection) between Latin and Greek; Ctrl+B and Ctrl+I wrap or unwrap the selection in `<strong>` / `<em>`. Enter finishes the line and moves to the next (adding a line at the end); Shift+Enter inserts a newline within the same line. Autocomplete suggestions appear while typing: Up/Down navigate, Tab accepts, Enter accepts only after arrow navigation, Esc closes the list (a further Esc finishes editing). Suggestions cover functions, `$Plot`/`$Root`-style methods (type `root` to find `$Root`), defined macros, variables and `#def/#if/#for` templates; Tab jumps between the template's fill-in points. Pressing Enter at the end of a `#if`, `#for`, `#while`, `#repeat` or `#def` line inserts the matching `#end if`/`#loop`/`#end def`.
 
-**Toolbar, panes and files.** The top bar has icon buttons for New, Open, Save (Ctrl+S), Save As (Ctrl+Shift+S), Download, Insert image, Insert table and Headings, plus a shortcuts list and a Help link that opens the online documentation (https://imartincei.github.io/CalcpadCE/). The left (outline/variables) and right (file browser) panes collapse and expand; the choice is remembered. In the file browser, click folders to expand, double-click a `.cpd` to open it, and right-click for Copy absolute/relative path. Save, Save As, Insert image and the file browser use native dialogs and folder access, so they work only in the Windows launcher build (`CALCPAD_WYSIWYG_PICKER=1`); elsewhere Save As falls back to a download.
+**Toolbar, panes and files.** The top bar has icon buttons for New, Open, Save (Ctrl+S), Save As (Ctrl+Shift+S), Download, Export to PDF, Insert image, Insert table and Headings, plus a shortcuts list and a Help link that opens the online documentation (https://imartincei.github.io/CalcpadCE/). The left (outline/variables) and right (file browser) panes collapse and expand; the choice is remembered. In the file browser, click folders to expand, double-click a `.cpd` to open it, and right-click for Copy absolute/relative path. Save, Save As, Insert image and the file browser use native dialogs and folder access, so they work only in the Windows launcher build (`CALCPAD_WYSIWYG_PICKER=1`); elsewhere Save As falls back to a download.

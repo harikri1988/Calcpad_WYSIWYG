@@ -63,7 +63,7 @@ export type Viewport = SourceAllViewport | RenderedViewport;
 const DEFAULT_STORAGE_KEY = "calcpad.wysiwyg.display-mode";
 
 function isDisplayMode(value: string | null): value is DisplayMode {
-  return value === "focused-rendered" || value === "source-all";
+  return value === "focused-rendered" || value === "default" || value === "source-all" || value === "report";
 }
 
 function isValidSelection(selection: SourceSelection): boolean {
@@ -87,7 +87,7 @@ export class PresentationController {
     this.storageKey = options.storageKey ?? DEFAULT_STORAGE_KEY;
     const storedMode = this.storage?.getItem(this.storageKey) ?? null;
     this.state = {
-      mode: isDisplayMode(storedMode) ? storedMode : (options.initialMode ?? "focused-rendered"),
+      mode: isDisplayMode(storedMode) ? storedMode : (options.initialMode ?? "default"),
     };
   }
 

@@ -38,6 +38,10 @@ Both forms still parse without errors, but the values are ignored and no input f
 The [linter](new-linter.md) flags them as warnings — `CPD-3419` for a `?{}` field, `CPD-1103` for the `#include` list.
 This syntax will throw an error in a future update instead of being ignored, so it is recommended to migrate to the new #UI syntax.
 
+The server in this WYSIWYG integration still evaluates stored `?{...}` values and
+applies `#{...}` values to included fields in order for compatibility with existing
+worksheets. They do not create interactive input controls.
+
 #### How to update
 
 Declare the input with `#UI` and give it an ordinary value:

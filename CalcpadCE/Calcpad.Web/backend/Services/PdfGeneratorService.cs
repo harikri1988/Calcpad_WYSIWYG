@@ -160,18 +160,18 @@ namespace Calcpad.Server.Services
             _config = config;
         }
 
-        public async Task<byte[]> GeneratePdfAsync(string html, PdfSettingsDto? options = null, CancellationToken cancellationToken = default)
+        public async Task<byte[]> GeneratePdfAsync(string html, PdfSettingsDto? options = null, CancellationToken cancellationToken = default, bool staticHtml = false)
         {
             options ??= new PdfSettingsDto();
 
             // Step 1: Generate basic PDF with PuppeteerSharp
-            var basicPdf = await GenerateBasicPdfAsync(html, options, cancellationToken).ConfigureAwait(false);
+            var basicPdf = await GenerateBasicPdfAsync(html, options, cancellationToken, staticHtml).ConfigureAwait(false);
 
             // Step 2: Enhance with PDFsharp (headers, footers, backgrounds)
             return EnhancePdf(basicPdf, options);
         }
 
-        private async Task<byte[]> GenerateBasicPdfAsync(string html, PdfSettingsDto options, CancellationToken cancellationToken)
+        private async Task<byte[]> GenerateBasicPdfAsync(string html, PdfSettingsDto options, CancellationToken cancellationToken, bool staticHtml)
         {
             var browser = await GetOrCreateBrowserAsync().ConfigureAwait(false);
 
@@ -196,12 +196,11 @@ namespace Calcpad.Server.Services
                 // override that lets content fill the print area).
                 await page.EmulateMediaTypeAsync(MediaType.Print).ConfigureAwait(false);
 
-                // Bumped from the 30 s default because large documents (multi-MB
-                // HTML with many script tags) can need more time to reach
-                // networkidle0.
+                // Static WYSIWYG reports have no scripts or remote resources. Waiting
+                // for network idle can hang on their large embedded data images.
                 await page.SetContentAsync(html, new NavigationOptions
                 {
-                    WaitUntil = [WaitUntilNavigation.Networkidle0],
+                    WaitUntil = [staticHtml ? WaitUntilNavigation.DOMContentLoaded : WaitUntilNavigation.Networkidle0],
                     Timeout = 120_000
                 }).ConfigureAwait(false);
 
@@ -271,7 +270,7 @@ namespace Calcpad.Server.Services
                     });
                 }").ConfigureAwait(false);
 
-                await WaitForAsyncContentAsync(page).ConfigureAwait(false);
+                await WaitForAsyncContentAsync(page, staticHtml).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var pdfOptions = new PuppeteerSharp.PdfOptions
@@ -319,30 +318,40 @@ namespace Calcpad.Server.Services
         }
 
         /// <summary>
-        /// Waits for all client-side rendered images (DXF plots, charts, anything async that
-        /// ends up as an <c>&lt;img&gt;</c>) to finish before capturing the PDF, since
-        /// <c>Networkidle0</c> misses work that happens after the last network request returns.
-        /// Every <c>&lt;img&gt;</c> with a <c>src</c> must report <c>complete</c> with a
-        /// non-zero <c>naturalWidth</c>, followed by a double <c>requestAnimationFrame</c>
-        /// flush and bounded by a 30 s timeout.
+        /// Waits for images before capturing the PDF. Static reports fail if an image
+        /// cannot load; the standard editor retains its existing best-effort behavior
+        /// for asynchronously generated content.
         /// </summary>
-        private static async Task WaitForAsyncContentAsync(IPage page)
+        private static async Task WaitForAsyncContentAsync(IPage page, bool staticHtml)
         {
-            try
+            if (staticHtml)
             {
-                await page.WaitForFunctionAsync(@"() => {
-                    const imgs = document.querySelectorAll('img');
-                    return Array.from(imgs).every(img => {
-                        if (!img.src && !img.currentSrc) return false;
-                        return img.complete && img.naturalWidth > 0;
-                    });
-                }", new WaitForFunctionOptions { Timeout = 30000, PollingInterval = 100 }).ConfigureAwait(false);
+                await page.WaitForFunctionAsync(@"() =>
+                    Array.from(document.querySelectorAll('img[src]')).every(img => img.complete)",
+                    new WaitForFunctionOptions { Timeout = 30000, PollingInterval = 100 }).ConfigureAwait(false);
+                var failedImages = await page.EvaluateFunctionAsync<int>(@"() =>
+                    Array.from(document.querySelectorAll('img[src]')).filter(img => !img.naturalWidth).length").ConfigureAwait(false);
+                if (failedImages > 0)
+                    throw new InvalidOperationException($"Unable to render {failedImages} image(s) in the PDF.");
             }
-            catch (WaitTaskTimeoutException)
+            else
             {
-                // One stuck render shouldn't block the whole PDF — log and proceed
-                // with whatever did finish.
-                FileLogger.LogWarning("PDF render-wait timed out; proceeding with partial result", null);
+                try
+                {
+                    await page.WaitForFunctionAsync(@"() => {
+                        const imgs = document.querySelectorAll('img');
+                        return Array.from(imgs).every(img => {
+                            if (!img.src && !img.currentSrc) return false;
+                            return img.complete && img.naturalWidth > 0;
+                        });
+                }", new WaitForFunctionOptions { Timeout = 30000, PollingInterval = 100 }).ConfigureAwait(false);
+                }
+                catch (WaitTaskTimeoutException)
+                {
+                    // One stuck render shouldn't block the whole PDF — log and proceed
+                    // with whatever did finish.
+                    FileLogger.LogWarning("PDF render-wait timed out; proceeding with partial result", null);
+                }
             }
 
             try

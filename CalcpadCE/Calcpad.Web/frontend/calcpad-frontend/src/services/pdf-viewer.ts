@@ -187,6 +187,7 @@ try {
     }
     statusEl.remove();
     applyZoom();
+    requestAnimationFrame(renderVisible);
 } catch (e) {
     statusEl.textContent = 'Could not display the PDF: ' + (e && e.message ? e.message : e);
 }

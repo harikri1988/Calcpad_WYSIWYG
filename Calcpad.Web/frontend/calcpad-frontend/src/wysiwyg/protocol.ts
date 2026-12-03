@@ -8,7 +8,7 @@
 /** Stable opaque identity for a projected physical source line. */
 export type LineId = string;
 
-export type DisplayMode = "focused-rendered" | "source-all";
+export type DisplayMode = "focused-rendered" | "default" | "source-all" | "report";
 
 /** A half-open character range in the canonical UTF-16 source document. */
 export interface SourceSpan {

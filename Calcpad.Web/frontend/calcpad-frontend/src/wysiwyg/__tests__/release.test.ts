@@ -26,7 +26,7 @@ test("the feature flag is fail-closed and supports deterministic gradual rollout
 test("migration preserves old workspaces and always honours a saved choice", () => {
   const enabled = { enabled: true, reason: "enabled" } as const;
   assert.equal(resolveInitialDisplayMode(enabled, { isExistingWorkspace: true }), "source-all");
-  assert.equal(resolveInitialDisplayMode(enabled, { isExistingWorkspace: false }), "focused-rendered");
+  assert.equal(resolveInitialDisplayMode(enabled, { isExistingWorkspace: false }), "default");
   const storage = { getItem: () => "focused-rendered", setItem: () => undefined };
   assert.equal(resolveInitialDisplayMode(enabled, { isExistingWorkspace: true }, storage), "focused-rendered");
   assert.equal(resolveInitialDisplayMode({ enabled: false, reason: "flag-disabled" }, { isExistingWorkspace: false }, storage), "source-all");

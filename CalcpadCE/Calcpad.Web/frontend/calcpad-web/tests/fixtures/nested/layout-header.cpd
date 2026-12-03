@@ -1,0 +1,4 @@
+'<style>.header{font:12pt Tahoma,sans-serif}.header th{border:1px solid black}</style>
+'<table class="header"><thead>
+'<tr><th>Project header</th></tr>
+'</thead><tbody><tr><td>

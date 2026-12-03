@@ -2,6 +2,7 @@ using Calcpad.Core;
 using Calcpad.Highlighter.Tokenizer;
 using Calcpad.Highlighter.Tokenizer.Models;
 using Calcpad.Server.Controllers;
+using System.Text;
 
 namespace Calcpad.Server.Services
 {
@@ -167,15 +168,32 @@ namespace Calcpad.Server.Services
         {
             return (fileName, fields) =>
             {
+                string content;
                 try
                 {
-                    return MacroParser.FilterIncludedContent(File.ReadAllText(fileName));
+                    content = MacroParser.FilterIncludedContent(File.ReadAllText(fileName));
                 }
                 catch (Exception ex)
                 {
                     FileLogger.LogError($"Error reading include file: {fileName}", ex);
                     return $"' Error reading file: {fileName} - {ex.Message}";
                 }
+
+                if (fields.Count == 0)
+                    return content;
+
+                var lines = content.Split(Environment.NewLine);
+                var lineBuilder = new StringBuilder();
+                for (var i = 0; i < lines.Length && fields.Count > 0; i++)
+                {
+                    if (MacroParser.TryGetIncludePath(lines[i].AsSpan().TrimStart(), out _, out _))
+                        continue;
+
+                    if (MacroParser.SetLineInputFields(lines[i], lineBuilder, fields, false))
+                        lines[i] = lineBuilder.ToString();
+                    lineBuilder.Clear();
+                }
+                return string.Join(Environment.NewLine, lines);
             };
         }
 

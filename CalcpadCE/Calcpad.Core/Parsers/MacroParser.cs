@@ -1188,6 +1188,7 @@ namespace Calcpad.Core
                 return false;
 
             var inputChar = '\0';
+            var inputValueStart = 0;
             var count = fields.Count;
             var commentEnumerator = s.AsSpan().EnumerateComments();
             foreach (var item in commentEnumerator)
@@ -1209,14 +1210,15 @@ namespace Calcpad.Core
                             {
                                 inputChar = c;
                                 sb.Append(item[j0..(j + 1)]);
+                                inputValueStart = j + 1;
                             }
                             else if (c == '}' && inputChar == '{')
                             {
                                 inputChar = '\0';
-                                if (!fields.TryDequeue(out string val))
-                                    return false;
-
-                                sb.Append(val);
+                                if (fields.TryDequeue(out string val))
+                                    sb.Append(val);
+                                else
+                                    sb.Append(item[inputValueStart..j]);
                                 j0 = j;
                             }
                             else if (inputChar == '{')

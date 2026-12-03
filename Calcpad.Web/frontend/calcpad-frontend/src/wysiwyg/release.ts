@@ -80,7 +80,7 @@ export function resolveWysiwygAvailability(
 }
 
 function isDisplayMode(value: string | null): value is DisplayMode {
-  return value === "focused-rendered" || value === "source-all";
+  return value === "focused-rendered" || value === "default" || value === "source-all" || value === "report";
 }
 
 /**
@@ -93,7 +93,7 @@ export function resolveInitialDisplayMode(
   context: ReleaseContext,
   storage?: PresentationStorage,
   storageKey = WYSIWYG_MODE_STORAGE_KEY,
-  defaultMode: DisplayMode = "focused-rendered",
+  defaultMode: DisplayMode = "default",
 ): DisplayMode {
   if (!availability.enabled) return "source-all";
   const persisted = storage?.getItem(storageKey) ?? null;
