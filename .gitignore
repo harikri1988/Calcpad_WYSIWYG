@@ -8,3 +8,4 @@ dist/
 dist-package/
 *.zip
 .git-upstream/
+Examples/Nested Files Example/
