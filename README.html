@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calcpad WYSIWYG</title>
+<style>
+  body{font:16px/1.6 system-ui,Segoe UI,sans-serif;color:#1f2933;max-width:980px;margin:0 auto;padding:24px}
+  h1{font-size:2.2em;margin-bottom:.1em} h2{border-bottom:1px solid #d8dee4;padding-bottom:.2em;margin-top:2em}
+  img{max-width:100%;border:1px solid #d8dee4;border-radius:6px;box-shadow:0 2px 8px #0001}
+  a{color:#0b5fff} code{background:#f0f3f6;padding:1px 5px;border-radius:4px}
+  pre{background:#f0f3f6;padding:12px;border-radius:6px;overflow:auto}
+  table{border-collapse:collapse;width:100%} td,th{border:1px solid #d8dee4;padding:8px;text-align:left;vertical-align:top}
+  th{background:#f6f8fa} .credit{background:#eef5ff;border-left:4px solid #0b5fff;padding:4px 16px;border-radius:4px}
+  .note{background:#fff8e1;border-left:4px solid #f0b429;padding:4px 16px;border-radius:4px}
+  figure{margin:1em 0} figcaption{color:#52606d;font-size:.9em;margin-top:4px}
+  .btn{display:inline-block;background:#0b5fff;color:#fff;padding:8px 16px;border-radius:6px;text-decoration:none}
+</style>
+</head>
+<body>
+
+<h1>Calcpad WYSIWYG</h1>
+<p><strong>A "what you see is what you get" worksheet editor for Calcpad, built on the open-source CalcpadCE engine.</strong><br>
+Edit engineering calculations directly in their rendered form: click a line, change it, and the whole worksheet recalculates.</p>
+<p><a class="btn" href="https://github.com/harikri1988/Calcpad_WYSIWYG/releases/latest">Download for Windows x64</a></p>
+
+<figure><img src="docs/images/02-rendered.png" alt="Rendered worksheet"></figure>
+
+<h2>Credits and acknowledgements</h2>
+<div class="credit">
+<p>This project stands on the work of others. Please visit and support them:</p>
+<ul>
+  <li><strong><a href="https://calcpad.eu/">Calcpad (calcpad.eu)</a></strong>: the original Calcpad. Its calculation language, engine and worksheet concept are the foundation of everything here.</li>
+  <li><strong><a href="https://calcpad-ce.org/">CalcpadCE (calcpad-ce.org)</a></strong>: the open-source (MIT) Community Edition that this project builds on, including the calculation engine, server and web editor. Source: <a href="https://github.com/imartincei/CalcpadCE">imartincei/CalcpadCE</a>.</li>
+</ul>
+</div>
+<p>This repository is an independent, unofficial add-on. It is not affiliated with or endorsed by either project. All results come from the real CalcpadCE engine. The <code>CalcpadCE</code> folder holds a copy of that source under its original MIT licence (<a href="CalcpadCE/LICENSE">LICENSE</a>).</p>
+
+<h2>Quick start (no install)</h2>
+<ol>
+  <li>Download <code>Calcpad-WYSIWYG-win-x64.zip</code> from the <a href="https://github.com/harikri1988/Calcpad_WYSIWYG/releases/latest">latest release</a>.</li>
+  <li>Unzip it anywhere. You need no .NET, Node or admin rights.</li>
+  <li>Double-click <code>Calcpad.cmd</code>. Your browser opens the editor.</li>
+  <li>Click <strong>Open…</strong> and choose <code>Examples\Sample file.cpd</code>, or <strong>New</strong> for a blank worksheet.</li>
+  <li>Close the black console window to stop the app.</li>
+</ol>
+<p>The server listens on <code>127.0.0.1</code> only. Windows SmartScreen may warn about the unsigned launcher on first run: choose <em>More info → Run anyway</em>.</p>
+
+<h2>What's new: the WYSIWYG editor</h2>
+
+<h3>Edit the rendered worksheet directly</h3>
+<p>Worksheets show as finished, typeset output, with units, fractions, plots and styling. Select any row to edit just that line's source.</p>
+<figure><img src="docs/images/03-edit-row.png" alt="Editing a single row"></figure>
+
+<h3>Instant recalculation</h3>
+<p>Press <kbd>Esc</kbd> or click away and the worksheet recalculates with the real engine. Below, <code>L_box</code> changed from 3 m to 5 m, and the floor area, wall area, roof area and unit conversion all updated.</p>
+<figure><img src="docs/images/04-recalculated.png" alt="Recalculated worksheet"></figure>
+
+<h3>Smart autocomplete</h3>
+<p>Suggestions cover functions, <code>$Plot</code>/<code>$Root</code> style methods, macros, variables and <code>#def</code>/<code>#if</code>/<code>#for</code> templates. Use <kbd>↑</kbd>/<kbd>↓</kbd> to move, <kbd>Tab</kbd> to accept and <kbd>Esc</kbd> to close.</p>
+<figure><img src="docs/images/05-autocomplete.png" alt="Autocomplete"></figure>
+
+<h3>Real-world, multi-file worksheets</h3>
+<p>Nested <code>#include</code>/<code>#read</code> files, local images, tables and custom CSS render together. Lines that print nothing (<code>#hide</code>, <code>#def</code>, includes) are grouped into collapsed "Hidden" sections. The left pane shows a heading <strong>outline</strong> and a <strong>variables</strong> list (click to jump). The right pane is a <strong>file browser</strong>.</p>
+<figure><img src="docs/images/07-nested.png" alt="Nested worksheet"></figure>
+
+<h3>More features</h3>
+<ul>
+  <li><strong>Show code everywhere</strong>: switch to the full source at any time.</li>
+  <li><strong>Table cell editing</strong>: click a table cell to edit it (Enter saves, Esc cancels).</li>
+  <li><strong>Headings</strong>: Ctrl+1 … Ctrl+6, or the H1–H5 buttons.</li>
+  <li><strong>Editing keys</strong>: Ctrl+G toggles Latin/Greek, and Ctrl+B / Ctrl+I give bold and italic. Enter moves to the next line, and Shift+Enter inserts a newline. Block openers such as <code>#if</code> and <code>#for</code> auto-insert their <code>#end</code>.</li>
+  <li><strong>Native file handling</strong> (Windows): Open, Save (Ctrl+S), Save As and Insert image use real file dialogs. Relative includes and images resolve against the opened file.</li>
+  <li><strong>Download a copy</strong> of the <code>.cpd</code> at any time.</li>
+  <li><strong>Standard editor</strong>: the classic Monaco-based Calcpad web editor is still available through the "Standard editor" link.</li>
+</ul>
+<div class="note"><p>The WYSIWYG view is <strong>experimental</strong>. Remote images and worksheet scripts are blocked, and script-driven interactive macros are unavailable. Unsaved changes are lost on reload, so save or download first. See <a href="docs/local-testing.md">docs/local-testing.md</a>.</p></div>
+
+<h2>Repository layout</h2>
+<table>
+<tr><th>Path</th><th>Contents</th></tr>
+<tr><td><code>CalcpadCE/</code></td><td>CalcpadCE source (engine, server, web editor) with the WYSIWYG integration</td></tr>
+<tr><td><code>Calcpad.Web/frontend/calcpad-frontend/src/wysiwyg/</code></td><td>WYSIWYG editor modules</td></tr>
+<tr><td><code>Calcpad.Tests/</code></td><td>WYSIWYG fixtures and tests</td></tr>
+<tr><td><code>Examples/</code></td><td>Sample worksheets</td></tr>
+<tr><td><code>docs/</code></td><td>Testing guide, rollout playbook, architecture decisions</td></tr>
+<tr><td><code>Launch-WYSIWYG.bat</code>, <code>Start-Calcpad.ps1</code></td><td>Developer launcher (needs the local <code>.dotnet</code> SDK and <code>npm</code> dependencies)</td></tr>
+</table>
+
+<h2>Building the standalone package</h2>
+<pre>dotnet publish CalcpadCE\Calcpad.Web\backend\Calcpad.Server.csproj -c Release -r win-x64 --self-contained true -o pkg\server
+cd CalcpadCE\Calcpad.Web\frontend\calcpad-web; npm ci; npm run build</pre>
+<p>Copy <code>dist\</code> to <code>web\</code> next to <code>server\</code> and add a launcher that sets <code>CALCPAD_WEB_ROOT</code> to that <code>web</code> folder. The server then serves the editor itself.</p>
+
+<h2>Licence</h2>
+<p>MIT, the same as CalcpadCE. See <a href="CalcpadCE/LICENSE">CalcpadCE/LICENSE</a>. "Calcpad" is the work of its original authors at <a href="https://calcpad.eu/">calcpad.eu</a>; please respect their terms.</p>
+</body>
+</html>
