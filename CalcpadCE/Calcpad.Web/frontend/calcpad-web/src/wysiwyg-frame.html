@@ -5,21 +5,23 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <style>/* CALCPAD_RENDER_CSS */</style>
 <style>
-  body { margin: 0; padding: 24px; color: #172033; background: white; font: 16px/1.5 system-ui, sans-serif; }
+  body { position: relative; margin: 0; padding: 24px; color: #172033; background: white; font: 16px/1.5 system-ui, sans-serif; }
+  #rows { margin-left: 3.5em; }
+  #line-numbers { position: absolute; left: 24px; top: 0; width: 2.7em; pointer-events: none; }
+  .line-number { position: absolute; right: 0; color: #788493; font: 12px/1.8 Consolas, monospace; }
+  #page-breaks { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; z-index: 1; }
+  .page-break-marker { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed #d9480f; }
+  .page-break-marker::after { content: 'PAGE BREAK'; position: absolute; right: 12px; top: -10px; padding: 1px 8px; border-radius: 9px; background: #d9480f; color: white; font: 600 10px/16px system-ui, sans-serif; letter-spacing: 0.06em; }
   /* Rendered output is placed directly in <main> so CSS counters see the same sibling structure as a printed worksheet. */
   [data-row]:hover, [data-row]:focus { box-shadow: -4px 0 0 #9fb6da; outline: none; }
   :where([data-row]) :where(p, h1, h2, h3, h4), :where(p, h1, h2, h3, h4)[data-row] { margin: 0.3em 0; }
   :where([data-row]) h1, h1:where([data-row]) { font-size: 1.65em; }
   :where([data-row]) h2, h2:where([data-row]) { font-size: 1.3em; }
-  :where([data-row]) .eq, .eq:where([data-row]) { font-family: Georgia, serif; }
   :where([data-row]) :is(img, svg), :is(img, svg):where([data-row]) { max-width: 100%; height: auto; }
   [data-row] textarea { display: block; box-sizing: border-box; width: 100%; min-height: 2.2em; resize: vertical; font: 14px/1.5 Consolas, monospace; border: 1px solid #477ec4; border-radius: 4px; padding: 5px 7px; color: #172033; }
   .pending [data-row]:not(.editing) { visibility: hidden; }
   .empty { color: #999; min-height: 1.5em; }
   .control-empty { color: #536178; font: 12px system-ui, sans-serif; }
-  .hidden-head, .hidden-foot { color: #8a8f98; background: #f1f2f4; font: 12px system-ui, sans-serif; padding: 2px 8px; cursor: pointer; user-select: none; }
-  .hidden-head { border-radius: 4px 4px 0 0; margin-top: 2px; }
-  .hidden-foot { border-radius: 0 0 4px 4px; margin-bottom: 2px; }
   .table-tools { color: #8a8f98; font: 12px system-ui, sans-serif; cursor: pointer; width: max-content; }
   .flash { background: #fff3b0; transition: background 1s; }
   .editing { position: relative; }
@@ -30,13 +32,18 @@
   [data-table] :is(td, th) { cursor: text; }
   [data-table] :is(td, th) input { box-sizing: border-box; width: 100%; min-width: 6em; font: 13px Consolas, monospace; border: 1px solid #477ec4; border-radius: 3px; padding: 2px 4px; }
   .hidden-line { color: #8a8f98; background: #f8f9fa; font: 13px/1.4 Consolas, monospace; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; }
+  .hidden-head { display: block; width: 100%; border: 0; border-radius: 4px; padding: 2px 8px; text-align: left; color: #707780; background: #f1f2f4; font: 12px system-ui, sans-serif; cursor: pointer; }
 </style>
 </head>
 <body>
+<div id="line-numbers" aria-hidden="true"></div>
+<div id="page-breaks" aria-hidden="true"></div>
 <main id="rows" aria-label="Worksheet lines"></main>
 <script>
 (() => {
   const container = document.getElementById('rows');
+  const gutter = document.getElementById('line-numbers');
+  const pageBreaks = document.getElementById('page-breaks');
   let appliedStyles = '';
   let state = { rows: [], activeIndex: 0, editing: true, pending: false };
   let editor;
@@ -59,55 +66,104 @@
     }
   }
 
-  const MAX_HIDDEN_GROUP = 6;
+  const isHidden = row => !row.html.trim() && !row.table && row.text.trim() !== '';
+  const isBlank = row => !row.html.trim() && !row.table && !row.control && !row.text.trim();
+  const lastLine = row => row.lineNumber + row.text.split('\n').length - 1;
   const expandedGroups = new Set();
-  const isHidden = row => !row.html.trim() && !row.control && !row.table && row.text.trim() !== '';
 
-  // Consecutive rows that produce no output are shown as short collapsible groups.
-  function hiddenViews() {
-    const views = state.rows.map(() => undefined);
-    for (let i = 0; i < state.rows.length;) {
-      if (!isHidden(state.rows[i])) { i++; continue; }
-      let end = i;
-      while (end + 1 < state.rows.length && end + 1 - i < MAX_HIDDEN_GROUP && isHidden(state.rows[end + 1])) end++;
-      const key = state.rows[i].id;
-      const expanded = expandedGroups.has(key) ||
-        (state.editing && state.activeIndex >= i && state.activeIndex <= end);
-      for (let k = i; k <= end; k++) views[k] = { start: i, end, key, expanded };
-      i = end + 1;
+  function hiddenGroups() {
+    const groups = state.rows.map(() => undefined);
+    if (!state.collapseHidden) return groups;
+    for (let start = 0; start < state.rows.length;) {
+      if (!isHidden(state.rows[start])) { start++; continue; }
+      let end = start;
+      let next = start + 1;
+      while (next < state.rows.length && (isHidden(state.rows[next]) || isBlank(state.rows[next]))) {
+        if (isHidden(state.rows[next])) end = next;
+        next++;
+      }
+      const key = state.rows[start].id;
+      const expanded = expandedGroups.has(key) || (state.editing && state.activeIndex >= start && state.activeIndex <= end);
+      for (let i = start; i <= end; i++) groups[i] = { start, end, key, expanded };
+      start = end + 1;
     }
-    return views;
+    return groups;
   }
 
-  function hiddenNodes(row, index, view, body) {
-    const first = state.rows[view.start];
-    const last = state.rows[view.end];
-    const nodes = [];
-    if (index === view.start) {
-      const head = document.createElement('div');
-      head.className = 'hidden-head';
-      head.dataset.group = view.key;
-      head.setAttribute('role', 'button');
-      head.setAttribute('aria-expanded', String(view.expanded));
-      head.textContent = `${view.expanded ? '\u25be' : '\u25b8'} Hidden: not printed in the final output ` +
-        `(line${view.end > view.start ? `s ${first.lineNumber}\u2013${last.lineNumber}` : ` ${first.lineNumber}`})`;
-      nodes.push(head);
-    }
-    if (view.expanded) nodes.push(body);
-    else if (index !== view.start) {
-      const placeholder = document.createElement('div');
-      placeholder.hidden = true;
-      nodes.push(placeholder);
-    }
-    if (view.expanded && index === view.end) {
-      const foot = document.createElement('div');
-      foot.className = 'hidden-foot';
-      foot.dataset.group = view.key;
-      foot.textContent = '\u25b4 End of hidden lines';
-      nodes.push(foot);
-    }
-    return nodes;
+  function groupButton(key, first, last, expanded) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'hidden-head';
+    button.dataset.group = key;
+    button.dataset.line = String(first);
+    button.setAttribute('aria-expanded', String(expanded));
+    button.textContent = `${expanded ? '\u25be' : '\u25b8'} Hidden: not printed in the final output ` +
+      `(line${first === last ? ` ${first}` : `s ${first}\u2013${last}`})`;
+    return button;
   }
+
+  let numbersQueued = false;
+  function drawPageBreaks(bodyTop) {
+    const positions = new Set();
+    const forced = value => /^(?:always|page|left|right|recto|verso)$/i.test(value.trim());
+    const add = (element, before, after) => {
+      if (!element.getClientRects().length) return;
+      const rect = element.getBoundingClientRect();
+      if (before) positions.add(Math.round(rect.top - bodyTop));
+      if (after) positions.add(Math.round(rect.bottom - bodyTop));
+    };
+    const inspect = (element, style) => add(element,
+      forced(style.getPropertyValue('break-before')) || forced(style.getPropertyValue('page-break-before')),
+      forced(style.getPropertyValue('break-after')) || forced(style.getPropertyValue('page-break-after')));
+    container.querySelectorAll('[style]').forEach(element => inspect(element, element.style));
+    const rules = list => {
+      for (const rule of list) {
+        if (rule instanceof CSSStyleRule) {
+          const before = forced(rule.style.getPropertyValue('break-before')) || forced(rule.style.getPropertyValue('page-break-before'));
+          const after = forced(rule.style.getPropertyValue('break-after')) || forced(rule.style.getPropertyValue('page-break-after'));
+          if (before || after) container.querySelectorAll(rule.selectorText).forEach(element => add(element, before, after));
+        } else if (rule instanceof CSSGroupingRule) rules(rule.cssRules);
+      }
+    };
+    document.head.querySelectorAll('style[data-worksheet]').forEach(style => {
+      if (style.sheet) rules(style.sheet.cssRules);
+    });
+    const markers = document.createDocumentFragment();
+    for (const position of positions) {
+      const marker = document.createElement('span');
+      marker.className = 'page-break-marker';
+      marker.style.top = `${position}px`;
+      markers.appendChild(marker);
+    }
+    pageBreaks.replaceChildren(markers);
+  }
+
+  function updateNumbers() {
+    if (numbersQueued) return;
+    numbersQueued = true;
+    requestAnimationFrame(() => {
+      numbersQueued = false;
+      const top = document.body.getBoundingClientRect().top;
+      const numbers = document.createDocumentFragment();
+      for (const entry of rendered) {
+        const first = entry.nodes[0];
+        const anchors = [first, ...entry.nodes.slice(1).filter(node => node.classList.contains('hidden-line'))];
+        for (const node of anchors) {
+          if (node.hidden) continue;
+          const number = document.createElement('span');
+          number.className = 'line-number';
+          number.dataset.number = node.dataset.line;
+          number.textContent = node.dataset.line;
+          number.style.top = `${node.getBoundingClientRect().top - top}px`;
+          numbers.appendChild(number);
+        }
+      }
+      gutter.replaceChildren(numbers);
+      drawPageBreaks(top);
+    });
+  }
+  new ResizeObserver(updateNumbers).observe(container);
+  document.addEventListener('load', updateNumbers, true);
 
   function placeSelection() {
     const end = Math.min(state.caret || 0, editor.value.length);
@@ -122,23 +178,30 @@
       if (removed.nodes.some(node => node.contains(editor))) editor = undefined;
       removed.nodes.forEach(node => node.remove());
     }
-    const views = hiddenViews();
+    const groups = hiddenGroups();
     state.rows.forEach((row, index) => {
       const entry = rendered[index];
-      const view = views[index];
-      const sig = view ? [view.expanded, view.start, view.end, row.lineNumber, row.text].join('|') : '';
+      const hidden = isHidden(row);
+      const group = groups[index];
+      const innerKey = `${row.id}:inner`;
+      const innerExpanded = expandedGroups.has(innerKey);
+      const sig = JSON.stringify([row.lineNumber, hidden ? row.text : '', row.hiddenLines, group, state.collapseHidden, innerExpanded]);
       const replace = nodes => {
         if (entry) entry.nodes.forEach(node => node.remove());
         const previous = index > 0 ? rendered[index - 1].nodes.at(-1) : undefined;
         let next = previous ? previous.nextSibling : container.firstChild;
-        for (const node of nodes) container.insertBefore(node, next);
-        nodes[0].tabIndex = 0;
-        nodes[0].setAttribute('aria-label', `Line ${row.lineNumber}`);
+        const firstRow = nodes.find(node => !node.dataset.group);
+        if (firstRow) {
+          firstRow.tabIndex = 0;
+          firstRow.setAttribute('aria-label', `Line ${row.lineNumber}`);
+        }
         for (const node of nodes) {
+          if (node.dataset.group) continue;
           node.dataset.row = row.id;
-          node.dataset.line = String(row.lineNumber);
+          node.dataset.line ||= String(row.lineNumber);
           if (row.table && row.html) node.dataset.table = '';
         }
+        for (const node of nodes) container.insertBefore(node, next);
         rendered[index] = { id: row.id, html: row.html, sig, editing: false, nodes };
         return rendered[index];
       };
@@ -154,7 +217,10 @@
           editor.value = row.text;
           if (row.control || row.table) editor.rows = Math.max(2, row.text.split('\n').length);
           element.appendChild(editor);
-          replace(view ? hiddenNodes(row, index, view, element) : [element]).editing = true;
+          const nodes = [];
+          if (group && index === group.start) nodes.push(groupButton(group.key, row.lineNumber, lastLine(state.rows[group.end]), true));
+          nodes.push(element);
+          replace(nodes).editing = true;
           editor.focus();
           placeSelection();
         } else {
@@ -170,11 +236,23 @@
         }
       } else if (!entry || entry.editing || entry.id !== row.id || entry.html !== row.html || entry.sig !== sig) {
         if (entry?.nodes.some(node => node.contains(editor))) editor = undefined;
-        if (view) {
+        if (hidden || group) {
           const line = document.createElement('div');
-          line.className = 'hidden-line';
-          line.textContent = row.text;
-          replace(hiddenNodes(row, index, view, line));
+          line.className = hidden ? 'hidden-line' : 'empty';
+          line.textContent = hidden ? row.text : '\u00a0';
+          line.hidden = !!group && !group.expanded;
+          const nodes = [];
+          if (group && index === group.start)
+            nodes.push(groupButton(group.key, row.lineNumber, lastLine(state.rows[group.end]), group.expanded));
+          if (row.control) {
+            const label = document.createElement('div');
+            label.className = 'control-empty';
+            label.textContent = 'Edit control block';
+            label.hidden = line.hidden;
+            nodes.push(label);
+          }
+          nodes.push(line);
+          replace(nodes);
           return;
         }
         const template = document.createElement('template');
@@ -192,17 +270,20 @@
           placeholder.textContent = row.control ? 'Edit control block' : '\u00a0';
           nodes = [placeholder];
         }
+        if (state.collapseHidden && row.hiddenLines?.length)
+          nodes.push(groupButton(innerKey, row.hiddenLines[0].number, row.hiddenLines.at(-1).number, innerExpanded));
+        for (const item of row.hiddenLines || []) {
+          const line = document.createElement('div');
+          line.className = 'hidden-line';
+          line.dataset.line = String(item.number);
+          line.textContent = item.text;
+          line.hidden = state.collapseHidden && !innerExpanded;
+          nodes.push(line);
+        }
         replace(nodes);
       }
     });
-  }
-
-  function toggleGroup(key) {
-    if (expandedGroups.has(key)) expandedGroups.delete(key);
-    else expandedGroups.add(key);
-    drawing = true;
-    draw();
-    drawing = false;
+    updateNumbers();
   }
 
   let cellEdit;
@@ -247,8 +328,24 @@
   }
 
   container.addEventListener('click', event => {
-    const group = event.target.closest('.hidden-head, .hidden-foot');
-    if (group) { toggleGroup(group.dataset.group); return; }
+    const tocLink = event.target.closest('#toc a[href^="#"]');
+    if (tocLink) {
+      const target = document.getElementById(tocLink.getAttribute('href').slice(1));
+      if (target) {
+        event.preventDefault();
+        target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        return;
+      }
+    }
+    const group = event.target.closest('.hidden-head');
+    if (group) {
+      if (expandedGroups.has(group.dataset.group)) expandedGroups.delete(group.dataset.group);
+      else expandedGroups.add(group.dataset.group);
+      drawing = true;
+      draw();
+      drawing = false;
+      return;
+    }
     if (event.target.closest('.suggest')) return;
     const row = event.target.closest('[data-row]');
     if (!row || event.target === editor) return;
@@ -438,11 +535,6 @@
         return;
       }
     }
-    if (event.target.classList?.contains('hidden-head') && (event.key === 'Enter' || event.key === ' ')) {
-      event.preventDefault();
-      toggleGroup(event.target.dataset.group);
-      return;
-    }
     const row = event.target.closest('[data-row]');
     if (!row) return;
     if (event.target !== editor && (event.key === 'Enter' || event.key === ' ')) {
@@ -519,7 +611,7 @@
     drawing = true;
     draw();
     drawing = false;
-    if (wasEditing && !state.editing) rendered[state.activeIndex]?.nodes[0].focus();
+    if (wasEditing && !state.editing) rendered[state.activeIndex]?.nodes[0]?.focus();
   });
   send('ready');
 })();

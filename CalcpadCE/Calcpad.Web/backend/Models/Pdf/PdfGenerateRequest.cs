@@ -6,5 +6,7 @@ namespace Calcpad.Server.Models.Pdf
     {
         public string Html { get; set; } = string.Empty;
         public PdfSettingsDto? Options { get; set; }
+        /// <summary>The caller supplies static HTML that does not require scripts or remote resources.</summary>
+        public bool StaticHtml { get; set; }
     }
 }

@@ -5,13 +5,10 @@ namespace Calcpad.Server.Services;
 
 internal static class WysiwygImages
 {
-    private const long MaxBytes = 10 * 1024 * 1024;
-
     public static string Inline(string html, string? sourceFilePath)
     {
         var directory = string.IsNullOrEmpty(sourceFilePath) ? null : Path.GetDirectoryName(sourceFilePath);
         var cache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        long totalBytes = 0;
         return ImageReferences.Source.Replace(html, match =>
         {
             var source = WebUtility.HtmlDecode(match.Groups[2].Value);
@@ -40,13 +37,7 @@ internal static class WysiwygImages
                     ".svg" => "image/svg+xml",
                     _ => throw new InvalidOperationException($"Unsupported image type: {path}")
                 };
-                var length = new FileInfo(path).Length;
-                if (length > MaxBytes - totalBytes)
-                    throw new InvalidOperationException("Worksheet images exceed the 10 MB preview limit.");
                 var bytes = File.ReadAllBytes(path);
-                totalBytes += bytes.Length;
-                if (totalBytes > MaxBytes)
-                    throw new InvalidOperationException("Worksheet images exceed the 10 MB preview limit.");
                 data = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
                 cache.Add(path, data);
             }

@@ -49,12 +49,15 @@ Suggestions cover functions, `$Plot`/`$Root` style methods, macros, variables an
 ![Autocomplete](docs/images/05-autocomplete.png)
 
 ### Real-world, multi-file worksheets
-Nested `#include` / `#read` files, local images, tables and custom CSS render together. Lines that print nothing (`#hide`, `#def`, includes) are grouped into collapsed "Hidden" sections. The left pane shows a heading **outline** and a **variables** list (click to jump). The right pane is a **file browser**.
+Nested `#include` / `#read` files, local images, tables and custom CSS render together. Lines that print nothing (`#hide`, `#def`, includes) are shown in gray in Working mode. The left pane shows a heading **outline** and a **variables** list (click to jump). The right pane is a **file browser**.
 
 ![Nested worksheet](docs/images/07-nested.png)
 
 ### More features
-- **Show code everywhere**: switch to the full source at any time.
+- **Display mode**: Default groups adjacent hidden lines into expandable sections; Working shows them in gray; Full code edits the numbered source; and Report shows print output without hidden lines. Rendered rows also show source line numbers. Explicit page breaks are marked in editable views; enable **Page view** in Report for actual PDF pagination.
+- **Auto contents**: add a contents page with estimated page numbers for headings up to level 3. Estimates may differ slightly from the final PDF pagination.
+- **Equation style**: Choose Worksheet to retain worksheet-specific formatting, or Classic Calcpad for the original-style variables, units and math fonts. The choice also applies to PDF export.
+- **Export to PDF**: download a printable PDF of the current worksheet. A local Chromium-family browser is required.
 - **Table cell editing**: click a table cell to edit it (Enter saves, Esc cancels).
 - **Headings**: Ctrl+1 … Ctrl+6, or the H1–H5 buttons.
 - **Editing keys**: Ctrl+G toggles Latin/Greek, and Ctrl+B / Ctrl+I give bold and italic. Enter moves to the next line, and Shift+Enter inserts a newline. Block openers such as `#if` and `#for` auto-insert their `#end`.

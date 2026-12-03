@@ -8,6 +8,7 @@
         <button type="button" class="icon-button" title="Save (Ctrl+S)" aria-label="Save .cpd" @click="saveFile"><ToolIcon name="save" /></button>
         <button type="button" class="icon-button" title="Save As… (Ctrl+Shift+S)" aria-label="Save As .cpd" @click="saveFileAs"><ToolIcon name="saveAs" /></button>
         <button type="button" class="icon-button" title="Download a copy" aria-label="Download .cpd" @click="downloadFile"><ToolIcon name="download" /></button>
+        <button type="button" class="icon-button" title="Export to PDF" aria-label="Export to PDF" :disabled="exportingPdf" @click="exportPdf"><ToolIcon name="pdf" /></button>
       </span>
       <span class="toolbar" role="toolbar" aria-label="Insert">
         <button type="button" class="icon-button" title="Insert image…" aria-label="Insert image" @mousedown.prevent @click="insertImage"><ToolIcon name="image" /></button>
@@ -31,7 +32,22 @@
           @click="insertHeading(level)"
         >H{{ level }}</button>
       </span>
-      <label><input type="checkbox" :checked="showCode" @change="toggleCode"> Show code everywhere</label>
+      <label>Display mode
+        <select :value="displayMode" @change="changeDisplayMode">
+          <option value="source-all">Full code</option>
+          <option value="focused-rendered">Working</option>
+          <option value="default">Default</option>
+          <option value="report">Report</option>
+        </select>
+      </label>
+      <label>Equation style
+        <select v-model="equationStyle">
+          <option value="worksheet">Worksheet</option>
+          <option value="classic">Classic Calcpad</option>
+        </select>
+      </label>
+      <label title="Insert a contents page (headings to level 3) with estimated page numbers"><input v-model="autoContents" type="checkbox"> Auto contents</label>
+      <label v-if="displayMode === 'report'"><input v-model="reportPageView" type="checkbox" @change="updateReport"> Page view</label>
       <span class="filename">{{ filename }}<span v-if="dirty" title="Unsaved changes"> ●</span></span>
       <span class="spacer"></span>
       <span class="toolbar" role="toolbar" aria-label="View and help">
@@ -82,25 +98,31 @@
         </section>
       </aside>
       <button v-else type="button" class="rail" title="Expand left pane" aria-label="Expand left pane" @click="togglePane('left')">Outline · Variables</button>
-      <textarea
-        v-show="showCode"
-        ref="sourceEditor"
-        class="source-editor"
-        aria-label="Worksheet source"
-        spellcheck="false"
-        :value="textareaText(state.source)"
-        @input="editAll"
-        @select="rememberSelection"
-        @blur="commitAll"
-      ></textarea>
+      <div v-show="showCode" class="source-view">
+        <div ref="sourceGutter" class="source-gutter" aria-hidden="true"><div>{{ sourceLineNumbers }}</div></div>
+        <textarea
+          ref="sourceEditor"
+          class="source-editor"
+          aria-label="Worksheet source"
+          spellcheck="false"
+          wrap="off"
+          :value="textareaText(state.source)"
+          @input="editAll"
+          @scroll="syncSourceScroll"
+          @select="rememberSelection"
+          @blur="commitAll"
+        ></textarea>
+      </div>
       <iframe
-        v-show="!showCode"
+        v-show="displayMode === 'focused-rendered' || displayMode === 'default'"
         ref="frame"
         title="Rendered worksheet"
         sandbox="allow-scripts"
         :srcdoc="frameHtml"
         @load="sendFrame"
       ></iframe>
+      <iframe v-if="displayMode === 'report' && reportHtml" :key="reportPageView ? 'pages' : 'html'" title="Worksheet report" :sandbox="reportPageView ? 'allow-scripts' : ''" :srcdoc="reportHtml"></iframe>
+      <div v-else-if="displayMode === 'report'" class="report-placeholder"></div>
       <aside v-if="rightOpen" class="side right" aria-label="Files pane">
         <div class="pane-head">
           <span>Files</span>
@@ -114,12 +136,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import DOMPurify from 'dompurify';
 import FileBrowser from './FileBrowser.vue';
 import ToolIcon from './ToolIcon.vue';
+import { autoContentsOptions, estimateTocPages, populateWorksheetToc, worksheetTocOptions } from './worksheet-toc';
+import { pdfViewerHtml } from 'calcpad-frontend/services/pdf-viewer';
 import frameTemplate from './wysiwyg-frame.html?raw';
 import engineTemplate from '../../../backend/template.html?raw';
+import classicEquationsCss from './classic-equations.css?raw';
 import { FocusedEditorController } from '@wysiwyg/focused-editor';
 import { controlBlocks } from '@wysiwyg/control-blocks';
 import { cellSources, tableBlocks } from '@wysiwyg/table-blocks';
@@ -128,15 +153,29 @@ import { relativePath, snippetCompletions, STOP, type CompletionItem, type Snipp
 import { PresentationController } from '@wysiwyg/presentation';
 import { applyTextareaEdit, matchLineEndings, sourceOffset, textareaOffset, textareaText } from '@wysiwyg/source-textarea';
 import { WorksheetController, type WorksheetState } from '@wysiwyg/worksheet';
-import type { EvaluationClient, RenderBlock } from '@wysiwyg/protocol';
+import type { DisplayMode, EvaluationClient, RenderBlock } from '@wysiwyg/protocol';
 
 const frame = ref<HTMLIFrameElement>();
 const sourceEditor = ref<HTMLTextAreaElement>();
+const sourceGutter = ref<HTMLElement>();
 const error = ref('');
 const opening = ref(false);
 const filename = ref('Untitled.cpd');
 const presentation = new PresentationController({ storage: localStorage });
-const showCode = ref(presentation.snapshot().mode === 'source-all');
+const displayMode = ref<DisplayMode>(presentation.snapshot().mode);
+type EquationStyle = 'worksheet' | 'classic';
+const equationStyleKey = 'calcpad.wysiwyg.equation-style';
+const equationStyle = ref<EquationStyle>(localStorage.getItem(equationStyleKey) === 'classic' ? 'classic' : 'worksheet');
+const autoContentsKey = 'calcpad.wysiwyg.auto-contents';
+const autoContents = ref(localStorage.getItem(autoContentsKey) === 'true');
+const showCode = computed(() => displayMode.value === 'source-all');
+const sourceLineNumbers = computed(() => state.value.lines.map((_, index) => index + 1).join('\n'));
+const reportHtml = ref('');
+const reportPageView = ref(false);
+const exportingPdf = ref(false);
+let reportRequest = 0;
+let reportSource: string | undefined;
+let reportPath: string | undefined;
 const awaitingCommit = ref(false);
 interface OutlineItem { level: number; text: string; lineId: string }
 interface VariableItem { name: string; expression: string; line?: number; file?: string }
@@ -199,13 +238,17 @@ const client: EvaluationClient = {
       });
       if (!response.ok) throw new Error(await response.text() || `Calcpad server returned ${response.status}.`);
       const html = await response.text();
+      const tocOptions = worksheetTocOptions(html);
       const clean = DOMPurify.sanitize(anchorSvg(html), {
         WHOLE_DOCUMENT: true,
         USE_PROFILES: { html: true, svg: true, svgFilters: true },
+        ADD_TAGS: ['a1', 'a2', 'a3', 'a4'],
         FORBID_TAGS: ['script', 'link', 'iframe', 'form', 'input', 'button', 'object', 'embed', 'foreignObject'],
         FORBID_ATTR: ['srcset', 'action', 'formaction'],
       });
       const document = new DOMParser().parseFromString(clean, 'text/html');
+      populateWorksheetToc(document, tocOptions ?? (autoContents.value ? autoContentsOptions : undefined));
+      if (autoContents.value) await estimateTocPages(document);
       const blocks: RenderBlock[] = [];
       const tables = new Map(tableBlocks(lines).map(table => [table.start + 1, table.end + 1]));
       // Each <style> stays a separate sheet: an unbalanced rule in one must not swallow the next.
@@ -224,7 +267,23 @@ const client: EvaluationClient = {
             return childLine < number || childLine > tableEnd;
           })) {
             owner = line.id;
-            for (const child of element.children) collect(child);
+            const head = element.matches('table') ? element.querySelector(':scope > thead') : null;
+            const preserved = new Set<Element>();
+            if (head && [...head.querySelectorAll('[data-source-line]')].every(child =>
+              Number(child.getAttribute('data-source-line')) === number)) {
+              const table = element.cloneNode(false) as Element;
+              for (const child of element.children) {
+                if (child.matches('caption, colgroup, thead') && [...child.querySelectorAll('[data-source-line]')].every(anchor =>
+                  Number(anchor.getAttribute('data-source-line')) === number)) {
+                  table.appendChild(child.cloneNode(true));
+                  preserved.add(child);
+                }
+              }
+              blocks.push({ lineId: owner, html: table.outerHTML, status: 'ok' });
+            }
+            for (const child of element.children) {
+              if (!preserved.has(child)) collect(child);
+            }
             return;
           }
           owner = line.id;
@@ -303,7 +362,7 @@ function frameRows() {
   }
   const byStart = new Map(ranges.map(range => [range.start, range.end]));
   const rows: Array<{ id: string; text: string; html: string; start: number; end: number; lineNumber: number; control: boolean; table: boolean;
-    cells?: Record<number, string[]> }> = [];
+    cells?: Record<number, string[]>; hiddenLines?: Array<{ number: number; text: string }> }> = [];
   const rowByLine = new Map<string, number>();
   const controlDirectives = new Set<string>();
   for (let i = 0; i < current.lines.length; i++) {
@@ -331,6 +390,13 @@ function frameRows() {
     if (index !== undefined && (!controlDirectives.has(block.lineId) || block.status === 'error'))
       rows[index].html += block.html;
   }
+  const outputLines = new Set(blocks.filter(block => !controlDirectives.has(block.lineId) || block.status === 'error').map(block => block.lineId));
+  current.lines.forEach((line, index) => {
+    const rowIndex = rowByLine.get(line.id);
+    const row = rowIndex === undefined ? undefined : rows[rowIndex];
+    if (row?.control && row.html.trim() && line.text.trim() && !outputLines.has(line.id))
+      (row.hiddenLines ??= []).push({ number: index + 1, text: line.text });
+  });
   return rows;
 }
 
@@ -351,7 +417,8 @@ function sendFrame() {
     caret: active && selection ? textareaOffset(current.source.slice(active.start, active.end), Math.max(0, selection.end - active.start)) : 0,
     anchor: active && selection ? textareaOffset(current.source.slice(active.start, active.end), Math.max(0, selection.start - active.start)) : 0,
     pending: current.evaluating && !awaitingCommit.value,
-    css: lastStyles,
+    collapseHidden: displayMode.value === 'default',
+    css: equationStyle.value === 'classic' ? [...lastStyles, classicEquationsCss] : lastStyles,
     ackSession: lastEditAck?.session,
     ackSequence: lastEditAck?.sequence,
   }, '*');
@@ -729,18 +796,27 @@ function rememberSelection() {
 }
 
 function commitAll() {
+  if (!showCode.value) return;
   editor.commit();
   awaitingCommit.value = false;
   editing = false;
 }
 
-async function toggleCode(event: Event) {
+function syncSourceScroll() {
+  if (sourceGutter.value && sourceEditor.value) sourceGutter.value.scrollTop = sourceEditor.value.scrollTop;
+}
+
+async function changeDisplayMode(event: Event) {
+  const mode = (event.target as HTMLSelectElement).value;
+  if (mode !== 'source-all' && mode !== 'focused-rendered' && mode !== 'default' && mode !== 'report') return;
+  const previous = displayMode.value;
+  if (previous === 'source-all') rememberSelection();
   editor.commit();
   awaitingCommit.value = false;
   editing = false;
   lineEdit = undefined;
-  showCode.value = (event.target as HTMLInputElement).checked;
-  presentation.setShowCodeEverywhere(showCode.value);
+  displayMode.value = mode;
+  presentation.setMode(mode);
   if (showCode.value) {
     await nextTick();
     const selection = presentation.snapshot().selection;
@@ -751,13 +827,16 @@ async function toggleCode(event: Event) {
       );
     }
     sourceEditor.value?.focus();
-  } else {
+    syncSourceScroll();
+  } else if (mode === 'focused-rendered' || mode === 'default') {
     const selection = presentation.snapshot().selection;
     const line = state.value.lines.find(item => selection && selection.end >= item.start && selection.end <= item.end)
       ?? state.value.lines[0];
     if (line) editor.activate(line.id, selection?.end);
-    editing = true;
+    editing = previous === 'source-all';
     sendFrame();
+  } else {
+    await updateReport();
   }
 }
 
@@ -774,8 +853,10 @@ function newFile() {
   editing = true;
   lineEdit = undefined;
   savedSource.value = '';
-  showCode.value = false;
-  presentation.setShowCodeEverywhere(false);
+  displayMode.value = 'default';
+  presentation.setMode('default');
+  reportRequest++;
+  reportHtml.value = '';
   worksheet.replaceSource('', { evaluate: false });
   editor.activate(worksheet.snapshot().lines[0].id);
   worksheet.evaluate();
@@ -790,6 +871,108 @@ async function post(path: string, body: unknown) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+async function renderReport(source: string, sourceFilePath: string | undefined, style: EquationStyle): Promise<string> {
+  if (!source.trim()) return '';
+  const response = await post('convert', { content: source, sourceFilePath, forPrint: true, inlineLocalImages: true });
+  if (!response.ok) throw new Error(await response.text() || `Calcpad server returned ${response.status}.`);
+  const html = await response.text();
+  const tocOptions = worksheetTocOptions(html);
+  const clean = DOMPurify.sanitize(html, {
+    WHOLE_DOCUMENT: true,
+    USE_PROFILES: { html: true, svg: true, svgFilters: true },
+    ADD_TAGS: ['a1', 'a2', 'a3', 'a4'],
+    FORBID_TAGS: ['script', 'link', 'meta', 'base', 'iframe', 'form', 'input', 'button', 'object', 'embed', 'foreignObject'],
+    FORBID_ATTR: ['srcset', 'action', 'formaction'],
+  });
+  const document = new DOMParser().parseFromString(clean, 'text/html');
+  populateWorksheetToc(document, tocOptions ?? (autoContents.value ? autoContentsOptions : undefined));
+  const tables = document.createElement('style');
+  tables.textContent = 'table{border-collapse:collapse}table.header{border-collapse:collapse;border-spacing:0}';
+  document.body.prepend(tables);
+  if (autoContents.value) await estimateTocPages(document);
+  if (style === 'classic') {
+    const equations = document.createElement('style');
+    equations.dataset.equationStyle = 'classic';
+    equations.textContent = classicEquationsCss;
+    document.body.appendChild(equations);
+  }
+  const policy = document.createElement('meta');
+  policy.httpEquiv = 'Content-Security-Policy';
+  policy.content = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+  document.head.prepend(policy);
+  return `<!doctype html>\n${document.documentElement.outerHTML}`;
+}
+
+async function updateReport() {
+  const request = ++reportRequest;
+  const source = state.value.source;
+  const path = currentFile.value;
+  const paginated = reportPageView.value;
+  const style = equationStyle.value;
+  reportSource = source;
+  reportPath = path;
+  reportHtml.value = '';
+  try {
+    let html = await renderReport(source, path, style);
+    if (html && paginated) {
+      const [pdf, lib, worker] = await Promise.all([
+        generatePdf(html),
+        import('pdfjs-dist/legacy/build/pdf.min.mjs?raw'),
+        import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?raw'),
+      ]);
+      html = pdfViewerHtml({ pdf: await pdf.arrayBuffer(), libSource: lib.default, workerSource: worker.default, theme: 'light' });
+    }
+    if (request === reportRequest && displayMode.value === 'report') {
+      reportHtml.value = html;
+      error.value = '';
+    }
+  } catch (cause) {
+    if (request === reportRequest && displayMode.value === 'report')
+      error.value = `Unable to render report: ${cause instanceof Error ? cause.message : String(cause)}`;
+  }
+}
+
+async function generatePdf(html: string): Promise<Blob> {
+  const response = await post('pdf', { html, staticHtml: true });
+  if (!response.ok) {
+    const text = await response.text();
+    let message = text;
+    try {
+      const detail: { message?: string; error?: string } = JSON.parse(text);
+      message = detail.message || detail.error || text;
+    } catch {
+      // The server may return a plain-text error.
+    }
+    throw new Error(message || `Calcpad server returned ${response.status}.`);
+  }
+  return response.blob();
+}
+
+async function exportPdf() {
+  if (exportingPdf.value) return;
+  editor.commit();
+  awaitingCommit.value = false;
+  editing = false;
+  lineEdit = undefined;
+  sendFrame();
+  exportingPdf.value = true;
+  try {
+    const html = await renderReport(state.value.source, currentFile.value, equationStyle.value);
+    if (!html) throw new Error('The worksheet is empty.');
+    const url = URL.createObjectURL(await generatePdf(html));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename.value.replace(/\.cpd$/i, '') + '.pdf';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    error.value = '';
+  } catch (cause) {
+    error.value = `Unable to export PDF: ${cause instanceof Error ? cause.message : String(cause)}`;
+  } finally {
+    exportingPdf.value = false;
+  }
 }
 
 const folderOf = (path: string | undefined) => path?.replace(/[\\/][^\\/]*$/, '');
@@ -810,6 +993,7 @@ function loadWorksheet(file: { path: string; content: string }) {
   editor.activate(worksheet.snapshot().lines[0].id);
   worksheet.evaluate();
   sendFrame();
+  if (displayMode.value === 'report') void updateReport();
 }
 
 async function openFile() {
@@ -959,6 +1143,20 @@ function confirmUnload(event: BeforeUnloadEvent) {
   event.returnValue = '';
 }
 window.addEventListener('beforeunload', confirmUnload);
+watch(equationStyle, style => {
+  localStorage.setItem(equationStyleKey, style);
+  sendFrame();
+  if (displayMode.value === 'report') void updateReport();
+});
+watch(autoContents, enabled => {
+  localStorage.setItem(autoContentsKey, String(enabled));
+  worksheet.evaluate();
+  if (displayMode.value === 'report') void updateReport();
+});
+watch([() => state.value.source, currentFile], ([source, path]) => {
+  if (displayMode.value === 'report' && (source !== reportSource || path !== reportPath)) void updateReport();
+});
+if (displayMode.value === 'report') void updateReport();
 
 onBeforeUnmount(() => {
   window.removeEventListener('message', message);
@@ -994,7 +1192,7 @@ button { cursor: pointer; padding: 5px 8px; }
 .notice { background: #fff8df; color: #604d16; }
 .status { color: #536178; }
 .error { background: #fff1f1; color: #9a2020; }
-iframe, .source-editor { flex: 1; min-width: 0; min-height: 0; border: 0; box-sizing: border-box; }
+iframe, .source-view, .report-placeholder { flex: 1; min-width: 0; min-height: 0; border: 0; box-sizing: border-box; }
 .body { flex: 1; display: flex; min-height: 0; }
 .toolbar { display: inline-flex; gap: 4px; }
 .side { flex: 0 0 260px; display: flex; flex-direction: column; overflow: auto; border-right: 1px solid #cbd6e5; background: #f6f8fc; box-sizing: border-box; }
@@ -1014,5 +1212,7 @@ iframe, .source-editor { flex: 1; min-width: 0; min-height: 0; border: 0; box-si
 .side li button code { flex: 1; overflow: hidden; text-overflow: ellipsis; color: #536178; font-size: 12px; }
 .side nav li button { display: block; overflow: hidden; text-overflow: ellipsis; }
 .side .empty { margin: 0; padding: 2px 10px 8px; color: #7a869a; }
-.source-editor { padding: 24px; resize: none; font: 14px/1.55 Consolas, monospace; }
+.source-view { display: flex; overflow: hidden; }
+.source-gutter { flex: none; overflow: hidden; padding: 24px 8px; text-align: right; white-space: pre; color: #788493; background: #f1f3f6; font: 14px/1.55 Consolas, monospace; }
+.source-editor { flex: 1; min-width: 0; min-height: 0; box-sizing: border-box; border: 0; padding: 24px 12px; resize: none; font: 14px/1.55 Consolas, monospace; }
 </style>

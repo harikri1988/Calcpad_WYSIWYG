@@ -1,0 +1,48 @@
+.eq, table.matrix {
+  font-family: 'Georgia Pro', 'Century Schoolbook', 'Times New Roman', Times, serif !important;
+  font-variant-numeric: normal !important;
+}
+.eq var {
+  color: #06d !important;
+  font-size: 105% !important;
+  font-family: inherit !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+.eq i {
+  color: #086 !important;
+  font-style: normal !important;
+  font-size: 90% !important;
+  font-family: inherit !important;
+}
+.eq i.unit {
+  color: #043 !important;
+  font-size: 90% !important;
+  vertical-align: -1pt !important;
+}
+.eq sub {
+  font-family: Calibri, Candara, Corbel, sans-serif !important;
+  font-size: 80% !important;
+  vertical-align: -18% !important;
+  margin-left: 1pt !important;
+}
+.eq sup {
+  display: inline-block !important;
+  margin-left: 1pt !important;
+  margin-top: -3pt !important;
+  font-size: 75% !important;
+}
+.eq sup.unit {
+  font-family: Calibri, Candara, Corbel, sans-serif !important;
+  font-size: 70% !important;
+}
+.eq b { font-weight: 600 !important; }
+.eq small {
+  font-family: Calibri, Candara, Corbel, sans-serif !important;
+  font-size: 70% !important;
+}
+.eq small var, .eq small i {
+  font-family: 'Georgia Pro', 'Century Schoolbook', 'Times New Roman', Times, serif !important;
+}
+.eq small var { font-size: 8.5pt !important; }
+.eq small i { font-size: 6pt !important; }

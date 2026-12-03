@@ -1,0 +1,9 @@
+#include nested\layout-header.cpd
+'<style>p{font:12pt Tahoma}.eq,.eq sub,.eq small,.eq small var,.eq small i{font-family:Tahoma,sans-serif}</style>
+'<article><div id="toc"><b>TABLE OF CONTENTS</b></div>
+'<h1>First heading</h1>
+'A calculation,'x = 2 + 3
+'<p style="page-break-before:always;">'""'</p>
+'<h2>Second heading</h2>
+'<script src="./toc.js"></script>
+'<script>window.addEventListener("load", function(){makeList({"target":"#toc","parent":"article","maxLevel":3}); parent.wysiwygInjected=1;});</script>

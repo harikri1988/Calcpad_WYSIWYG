@@ -471,7 +471,7 @@ namespace Calcpad.Server.Controllers
 
                 FileLogger.LogVerbose("PDF generation request received", $"HTML length: {request.Html.Length}");
 
-                var pdfBytes = await _pdfService.GeneratePdfAsync(request.Html, request.Options, cancellationToken);
+                var pdfBytes = await _pdfService.GeneratePdfAsync(request.Html, request.Options, cancellationToken, request.StaticHtml);
 
                 FileLogger.LogVerbose("PDF generated successfully", $"Size: {pdfBytes.Length} bytes");
 
