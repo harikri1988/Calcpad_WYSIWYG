@@ -61,12 +61,15 @@ Edit engineering calculations directly in their rendered form: click a line, cha
 <figure><img src="docs/images/05-autocomplete.png" alt="Autocomplete"></figure>
 
 <h3>Real-world, multi-file worksheets</h3>
-<p>Nested <code>#include</code>/<code>#read</code> files, local images, tables and custom CSS render together. Lines that print nothing (<code>#hide</code>, <code>#def</code>, includes) are grouped into collapsed "Hidden" sections. The left pane shows a heading <strong>outline</strong> and a <strong>variables</strong> list (click to jump). The right pane is a <strong>file browser</strong>.</p>
+<p>Nested <code>#include</code>/<code>#read</code> files, local images, tables and custom CSS render together. Lines that print nothing (<code>#hide</code>, <code>#def</code>, includes) appear in gray in Working mode. The left pane shows a heading <strong>outline</strong> and a <strong>variables</strong> list (click to jump). The right pane is a <strong>file browser</strong>.</p>
 <figure><img src="docs/images/07-nested.png" alt="Nested worksheet"></figure>
 
 <h3>More features</h3>
 <ul>
-  <li><strong>Show code everywhere</strong>: switch to the full source at any time.</li>
+  <li><strong>Display mode</strong>: Default groups adjacent hidden lines into expandable sections; Working shows them in gray; Full code edits the numbered source; and Report shows print output without hidden lines. Rendered rows also show source line numbers. Explicit page breaks are marked in editable views; enable Page view in Report for actual PDF pagination.</li>
+  <li><strong>Auto contents</strong>: add a contents page with estimated page numbers for headings up to level 3. Estimates may differ slightly from the final PDF pagination.</li>
+  <li><strong>Equation style</strong>: choose Worksheet to retain worksheet-specific formatting, or Classic Calcpad for the original-style variables, units and math fonts. The choice also applies to PDF export.</li>
+  <li><strong>Export to PDF</strong>: download a printable PDF of the current worksheet. A local Chromium-family browser is required.</li>
   <li><strong>Table cell editing</strong>: click a table cell to edit it (Enter saves, Esc cancels).</li>
   <li><strong>Headings</strong>: Ctrl+1 … Ctrl+6, or the H1–H5 buttons.</li>
   <li><strong>Editing keys</strong>: Ctrl+G toggles Latin/Greek, and Ctrl+B / Ctrl+I give bold and italic. Enter moves to the next line, and Shift+Enter inserts a newline. Block openers such as <code>#if</code> and <code>#for</code> auto-insert their <code>#end</code>.</li>
