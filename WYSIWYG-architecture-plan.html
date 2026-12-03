@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calcpad WYSIWYG Browser Editor — Architecture Plan</title>
+  <style>
+    :root { --ink:#172033; --muted:#5d687d; --line:#d7deea; --paper:#fff; --ground:#f4f7fb; --accent:#2764c7; --ok:#087e4d; --warn:#b46908; --code:#172033; }
+    * { box-sizing:border-box } body { margin:0; color:var(--ink); background:var(--ground); font:15px/1.55 Inter, ui-sans-serif, system-ui, sans-serif; }
+    header { padding:52px max(7vw,28px) 42px; color:#fff; background:linear-gradient(125deg,#172033,#214c93); }
+    h1 { max-width:1000px; margin:0 auto 10px; font-size:clamp(2rem,4vw,3.5rem); line-height:1.08 } header p { max-width:1000px; margin:auto; color:#dbe8ff; font-size:1.1rem }
+    main { max-width:1100px; margin:28px auto 64px; padding:0 24px } section { padding:28px; margin:20px 0; background:var(--paper); border:1px solid var(--line); border-radius:13px; box-shadow:0 2px 7px #18223d0a }
+    h2 { margin:0 0 13px; font-size:1.45rem } h3 { margin:22px 0 8px; font-size:1.05rem } p { margin:8px 0 } .muted { color:var(--muted) } .tag { display:inline-block; margin:3px 5px 3px 0; padding:2px 8px; background:#e8f0ff; color:#214c93; border-radius:99px; font-size:.82rem; font-weight:650 }
+    table { width:100%; border-collapse:collapse; margin:13px 0; font-size:.93rem } th,td { padding:10px; vertical-align:top; text-align:left; border:1px solid var(--line) } th { background:#edf3fc } code, pre { font-family:"Cascadia Code",Consolas,monospace } code { padding:1px 4px; background:#eef2f8; border-radius:3px } pre { overflow:auto; padding:16px; color:#eaf1ff; background:var(--code); border-radius:8px; font-size:.85rem; line-height:1.45 }
+    .diagram { overflow:auto; padding:20px; color:#203b66; background:#f5f8fd; border:1px dashed #b7c9e6; border-radius:8px; white-space:pre; font:13px/1.38 "Cascadia Code",monospace } .check { color:var(--ok); font-weight:700 } .risk { color:var(--warn); font-weight:700 } ul { padding-left:20px } li { margin:5px 0 } a { color:#1758bb }
+    @media print { body { background:#fff } header { padding:25px; background:#fff; color:#172033 } header p { color:#3c4b62 } main { max-width:none; margin:0; padding:0 } section { break-inside:avoid; box-shadow:none } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>WYSIWYG Browser Editor<br>Architecture &amp; Delivery Plan</h1>
+  <p>A parallel-friendly path to make Calcpad worksheets behave like a calculation notebook: the focused line is editable source; surrounding lines are rendered results; a single toggle exposes source everywhere.</p>
+</header>
+<main>
+  <section>
+    <h2>1. Product definition</h2>
+    <p><strong>Target interaction:</strong> a browser-based engineering worksheet editor in which each source line has a stable identity. The selected/active line presents an accessible code editor; non-active lines present Calcpad-rendered output. “Show code everywhere” is a persistent checkbox that switches all lines to source without changing the worksheet.</p>
+    <p><strong>Non-goal for the first release:</strong> do not reimplement Calcpad’s evaluator, unit system, renderer, macros, file I/O, or document formats. Reuse the upstream calculation and rendering path.</p>
+    <p class="muted">Repository baseline observed: CalcpadCE is MIT licensed, has a .NET calculation core/API and a browser editor at <code>Calcpad.Web</code>. Its web client uses Vue 3, Vite, Monaco Editor, and a shared TypeScript frontend library. It already supports real-time rendered worksheets, units, plots, grids, and rich documentation.</p>
+    <span class="tag">Vue 3</span><span class="tag">TypeScript</span><span class="tag">Monaco</span><span class="tag">.NET Calcpad engine</span><span class="tag">browser-first</span>
+  </section>
+
+  <section>
+    <h2>2. Recommended shape</h2>
+    <div class="diagram">Browser UI (Calcpad.Web/frontend/calcpad-web)
+  ├─ WorksheetShell: document, selection, toolbar, accessibility
+  ├─ PresentationStore: mode, activeLineId, selection, scroll intent
+  ├─ LineProjection: source ranges ↔ stable LineIds ↔ rendered blocks
+  ├─ WysiwygViewport: virtualized list and focus/scroll coordinator
+  │   ├─ ActiveLineEditor (Monaco, source only)
+  │   └─ RenderedLine (sanitized Calcpad output, hit target)
+  └─ EvaluationClient: debounce, cancellation, version correlation
+                 │ contracts only
+Shared frontend package (calcpad-frontend)
+  ├─ worksheet protocol/types, source mapping, evaluation adapter
+  └─ pure reconciliation and mode-transition logic
+                 │ HTTP/WebSocket, existing request model
+.NET Calcpad API/Core
+  ├─ parse/evaluate/render worksheet
+  └─ returns diagnostics + source spans + render fragments + version
+</div>
+    <p><strong>Key decision:</strong> retain one canonical <em>plain-text source document</em>. WYSIWYG is a projection of that source, never a second editable document. A rendered line is activated by pointer or keyboard; it is not directly contenteditable. This protects syntax fidelity and allows the existing engine to remain authoritative.</p>
+  </section>
+
+  <section>
+    <h2>3. Contracts that unblock parallel work</h2>
+    <p>Freeze these interfaces before feature branches begin. Implement adapters around existing upstream types rather than forcing a backend rewrite.</p>
+    <pre>type LineId = string;
+type DisplayMode = 'focused-rendered' | 'source-all';
+
+interface SourceLine { id: LineId; ordinal: number; text: string; start: number; end: number }
+interface RenderBlock { lineId: LineId; html: string; heightHint?: number; status: 'ok'|'error'|'pending' }
+interface Diagnostic { lineId?: LineId; start: number; end: number; severity: 'error'|'warning'; message: string }
+interface EvaluationResult { documentVersion: number; blocks: RenderBlock[]; diagnostics: Diagnostic[] }
+interface WorksheetProjection { source: string; lines: SourceLine[]; result?: EvaluationResult }
+
+interface EvaluationClient {
+  evaluate(source: string, documentVersion: number, signal: AbortSignal): Promise&lt;EvaluationResult&gt;
+}</pre>
+    <ul>
+      <li><strong>Version rule:</strong> apply a response only when its <code>documentVersion</code> equals the current source version; abort superseded requests.</li>
+      <li><strong>Identity rule:</strong> preserve a <code>LineId</code> across edits when reconciliation is unambiguous; otherwise generate a new ID. Never use rendered HTML as identity.</li>
+      <li><strong>Security rule:</strong> renderer output crosses a trust boundary. Apply the same sanitizer/CSP policy currently used by Calcpad output before insertion; no raw <code>v-html</code> without that policy.</li>
+      <li><strong>Fallback rule:</strong> if spans cannot be supplied in phase 1, project physical source lines deterministically and feature-flag multi-line constructs until their mapping contract exists.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>4. Phases and independent workstreams</h2>
+    <table>
+      <thead><tr><th>Phase</th><th>Outcome</th><th>Deliverables</th><th>Parallelizable work</th><th>Exit gate</th></tr></thead>
+      <tbody>
+        <tr><td><strong>0 — Discovery &amp; contract</strong></td><td>Integration point and protocol are known.</td><td>Architecture decision record; existing render request trace; fixtures; frozen types above.</td><td>Frontend reconnaissance, API/source-span spike, UX/accessibility prototype, test-fixture curation.</td><td>One fixture worksheet renders equivalently through old and adapter paths; contract review approved.</td></tr>
+        <tr><td><strong>1 — Projection foundation</strong></td><td>Canonical source and line projection work without WYSIWYG UI.</td><td>SourceLine reconciler, evaluation client, version/cancellation logic, fixture harness.</td><td>Reconciler unit tests; API adapter; observability; fixture generation.</td><td>Edits never show stale output; mapping tests cover insert/delete/reorder/error.</td></tr>
+        <tr><td><strong>2 — Presentation shell</strong></td><td>Read-only rendered list and source-all toggle coexist.</td><td>Viewport, RenderedLine, toolbar checkbox, mode persistence, skeleton/error states.</td><td>UI components/styles; keyboard design; output sanitization review; visual regression baselines.</td><td>Toggle changes presentation only, preserving text, cursor state, and evaluation count.</td></tr>
+        <tr><td><strong>3 — Focused editing</strong></td><td>Exactly one selected line edits as code; all others render.</td><td>ActiveLineEditor, click/keyboard activation, commit/cancel behavior, selection/scroll coordinator.</td><td>Monaco binding; interaction tests; focus management; performance profiling.</td><td>Editing, Enter/Arrow navigation, IME, undo/redo, and diagnostics work in a 200-line worksheet.</td></tr>
+        <tr><td><strong>4 — Engineering richness</strong></td><td>Complex output remains usable in WYSIWYG.</td><td>Multi-line spans, plots/grids/SVG sizing, comments/Markdown, error block UX, print/export behavior.</td><td>One specialist per output class; end-to-end fixtures; accessibility audit.</td><td>Representative official examples match the legacy preview semantically and visually within tolerance.</td></tr>
+        <tr><td><strong>5 — Hardening &amp; rollout</strong></td><td>Safe browser release with an escape hatch.</td><td>Feature flag, telemetry, migration/default strategy, docs, support playbook, release checklist.</td><td>Load testing; browser matrix; security/CSP; documentation; product analytics.</td><td>All P0 cases pass; no critical accessibility/security issue; can disable WYSIWYG remotely.</td></tr>
+      </tbody>
+    </table>
+    <p><strong>Dependency rule:</strong> phases 1 and 2 may start after Phase 0’s contracts freeze. Phase 3 depends only on Phase 1’s projection API and Phase 2’s viewport slots. Phase 4 output-class tracks depend on those same slots, not on one another. Phase 5 can prepare alongside phases 3–4.</p>
+  </section>
+
+  <section>
+    <h2>5. Interaction and state rules</h2>
+    <table><thead><tr><th>Event</th><th>Required behavior</th></tr></thead><tbody>
+      <tr><td>Click rendered line</td><td>Set <code>activeLineId</code>, replace only that row with Monaco, place caret at nearest source position, keep visual scroll stable.</td></tr>
+      <tr><td>Type / paste</td><td>Update canonical source immediately; mark affected projection blocks pending; debounce evaluation (target 150–300 ms); discard stale results.</td></tr>
+      <tr><td>Enter / Arrow at boundary</td><td>Use normal source-editor semantics; reconcile IDs after the edit; move focus predictably to the intended resulting line.</td></tr>
+      <tr><td>Escape</td><td>Commit current editor state and return focus to the rendered line container (not the page body).</td></tr>
+      <tr><td>Show code everywhere checked</td><td>Render the full source editor/view; retain active line and selection. Unchecking restores focused-rendered mode at that line.</td></tr>
+      <tr><td>Engine error</td><td>Keep the user’s text; show an inline mapped diagnostic and prior valid output only when explicitly labelled stale. Never silently replace output with old results.</td></tr>
+      <tr><td>External source change</td><td>Rebuild projection atomically, restore active ID if it survives, otherwise select closest ordinal, and announce the change to assistive tech.</td></tr>
+    </tbody></table>
+  </section>
+
+  <section>
+    <h2>6. Successful-completion test cases</h2>
+    <table><thead><tr><th>ID</th><th>Scenario</th><th>Pass condition</th><th>Automation</th></tr></thead><tbody>
+      <tr><td>SC-01</td><td>Open a valid worksheet</td><td>All non-active lines show engine output; one default line is source-editable.</td><td>Playwright + fixture snapshot</td></tr>
+      <tr><td>SC-02</td><td>Edit a dimensioned calculation</td><td>Changing <code>r = 5 cm</code> recomputes dependent volume with the correct unit; no unrelated source changes.</td><td>E2E + engine assertion</td></tr>
+      <tr><td>SC-03</td><td>Rapid successive edits</td><td>A delayed response for version N never overwrites displayed result for N+1.</td><td>Mocked latency E2E</td></tr>
+      <tr><td>SC-04</td><td>Toggle show-code-everywhere</td><td>Source text, cursor selection, active line, undo stack, and calculated result are unchanged after two toggles.</td><td>Playwright</td></tr>
+      <tr><td>SC-05</td><td>Keyboard-only flow</td><td>Tab, Shift+Tab, Enter, Escape, and arrow boundary behavior are operable; focus is always visible.</td><td>Playwright + manual AT check</td></tr>
+      <tr><td>SC-06</td><td>Invalid expression</td><td>Mapped error is announced/displayed on its source line; surrounding valid output remains correct; user text survives.</td><td>E2E</td></tr>
+      <tr><td>SC-07</td><td>Rich output fixture</td><td>Tables, plots, SVG, Markdown, and multi-line constructs render without clipping or unsafe DOM injection.</td><td>Visual regression + security test</td></tr>
+      <tr><td>SC-08</td><td>Large worksheet</td><td>500-line fixture remains responsive: input feedback &lt;100 ms p95; evaluation cancellation works; no unbounded DOM growth.</td><td>Performance CI</td></tr>
+      <tr><td>SC-09</td><td>Browser/reload persistence</td><td>Mode preference restores after reload; worksheet contents follow the existing save/recovery policy.</td><td>Cross-browser E2E</td></tr>
+      <tr><td>SC-10</td><td>Compatibility comparison</td><td>Selected upstream examples have matching calculation values and semantically equivalent output in legacy and WYSIWYG presentation.</td><td>Golden-fixture suite</td></tr>
+    </tbody></table>
+    <p><span class="check">Definition of done:</span> SC-01–SC-10 are green in CI; WCAG 2.2 AA review has no critical finding; sanitization/CSP review is signed off; feature flag supports immediate rollback; at least 20 representative upstream examples are golden-tested.</p>
+  </section>
+
+  <section>
+    <h2>7. Risks and deliberate mitigations</h2>
+    <ul>
+      <li><span class="risk">Source-to-output ambiguity:</span> language constructs may emit zero, one, or many output blocks. Treat mapping as a first-class contract and feature-flag unsupported constructs, rather than guessing.</li>
+      <li><span class="risk">Monaco lifecycle cost:</span> mount only one active Monaco editor in focused-rendered mode; virtualize rendered rows; use a single document model or a lightweight textarea fallback for line editing after profiling.</li>
+      <li><span class="risk">Layout shift:</span> use output height hints, stable row anchors, and scroll compensation when evaluation replaces a block.</li>
+      <li><span class="risk">Executable/rich HTML:</span> do not weaken existing Calcpad isolation. Sanitize output and keep restrictive CSP; test SVG and URL handling.</li>
+      <li><span class="risk">Undo fragmentation:</span> keep edits in one canonical source model so mode changes never create an undo entry.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>8. Suggested repository placement</h2>
+    <pre>Calcpad.Web/frontend/
+  calcpad-frontend/src/wysiwyg/     # framework-light contracts, reconciler, client, tests
+  calcpad-web/src/features/wysiwyg/ # Vue UI, Monaco binding, styles, E2E page objects
+Calcpad.Api/                        # span/output DTO adapter only if required
+Calcpad.Tests/WysiwygFixtures/      # source + expected values/spans/render fixtures
+docs/adr/                            # architectural decisions and compatibility policy</pre>
+    <p>Keep reusable state logic in <code>calcpad-frontend</code> so the web app, desktop shell, and VS Code integration can opt in later without duplicating evaluator semantics. Keep host-specific UI and browser persistence in <code>calcpad-web</code>.</p>
+  </section>
+
+  <section>
+    <h2>9. First implementation sprint</h2>
+    <ol>
+      <li>Clone/pin the upstream commit and document the current render/evaluation call path.</li>
+      <li>Add two representative fixture worksheets: a basic units calculation and a mixed rich-output worksheet.</li>
+      <li>Implement and test the Phase 0 contracts, including source-span provenance and document-version cancellation.</li>
+      <li>Place the new UI behind <code>wysiwygWorksheet</code>, default off, with an internal comparison route.</li>
+      <li>Only after golden output matches, build the focused-line editor and the persistent show-code checkbox.</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

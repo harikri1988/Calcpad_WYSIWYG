@@ -1,0 +1,90 @@
+#local
+#hide
+mRound(n; x) = x*round(n/x)
+#global
+#hide
+AssignedNBS(NBS) = switch(mRound(NBS; 1%) ≤ 17%; 15%; _
+mRound(NBS; 1%) ≡ 18%; 18%; _
+mRound(NBS; 1%) ≡ 19%; 19%; _
+mRound(NBS; 1%) ≤ 22%; 20%; _
+mRound(NBS; 1%) ≤ 27%; 25%; _
+mRound(NBS; 1%) ≤ 32%; 30%; _
+mRound(NBS; 1%) ≡ 33%; 33%; _
+mRound(NBS; 1%) ≡ 34%; 34%; _
+mRound(NBS; 1%) ≤ 37%; 35%; _
+mRound(NBS; 1%) ≤ 42%; 40%; _
+mRound(NBS; 1%) ≤ 47%; 45%; _
+mRound(NBS; 1%) ≤ 52%; 50%; _
+mRound(NBS; 1%) ≤ 57%; 55%; _
+mRound(NBS; 1%) ≤ 62%; 60%; _
+mRound(NBS; 1%) ≤ 66%; 65%; _
+mRound(NBS; 1%) ≡ 67%; 67%; _
+mRound(NBS; 1%) ≤ 72%; 70%; _
+mRound(NBS; 1%) ≤ 77%; 75%; _
+mRound(NBS; 1%) ≤ 82%; 80%; _
+mRound(NBS; 1%) ≤ 87%; 85%; _
+mRound(NBS; 1%) ≤ 92%; 90%; _
+mRound(NBS; 1%) ≤ 97%; 95%; _
+100%)
+#def AssignedNBSText$(NBS$; IL$)
+	#val
+	'<b>'AssignedNBS(NBS$)'</b>% <em><strong>NBS(IL'IL$')</strong></em>
+	#varsub
+	#equ
+#end def
+#def NBSVisualisation$(Ratio$)
+	#val
+	'<html><div class="util-container"><svg width="100" height="12"><rect width="100" height="12" fill="#eee" rx="6"/>'
+	#if Ratio$ < 0.20
+		    '<rect width="'min(100; Ratio$*100)'" height="12" fill="#D71920" rx="6"/>'
+	#else if Ratio$ < 0.34
+		    '<rect width="'min(100; Ratio$*100)'" height="12" fill="#E76F51" rx="6"/>'
+	#else if Ratio$ < 0.67
+		    '<rect width="'min(100; Ratio$*100)'" height="12" fill="#F4A261" rx="6"/>'
+	#else if Ratio$ < 0.80
+		    '<rect width="'min(100; Ratio$*100)'" height="12" fill="#E9C46A" rx="6"/>'
+	#else
+		    '<rect width="'min(100; Ratio$*100)'" height="12" fill="#458c1c" rx="6"/>'
+	#end if
+	'</svg><span>'round(Ratio$*100)'%</span></div></html>'
+	#equ
+#end def
+#def NBSTable$(FailureMode$; NBSRatio$; ImportanceLevel$)
+	'<td>FailureMode$</td><td>
+	NBSVisualisation$(NBSRatio$)
+	'</td><td>
+	AssignedNBSText$(NBSRatio$; ImportanceLevel$)
+	'</td>
+#end def
+#show
+#local
+AssignedNBSText$(44.3%; 2)
+NBSVisualisation$(0.10)
+
+NBS_val = 51%
+
+'<table class="bordered">
+'<thead>
+'<tr><th>Element</th><th>Failure Mode</th><th colspan="2">Rating</th></tr>
+'</thead>
+'<tbody>
+'<tr><td rowspan ="3">Internal Portal
+NBSTable$(Beam Flexure; NBS_val; 2)
+'</tr> 
+'<tr> 
+NBSTable$(Column Shear; 0.85; 2)
+'</tr>
+'<tr> 
+NBSTable$(Foundation Compression; 0.65; 2)
+'</tr>
+'<tr><td rowspan ="3">External Portal
+NBSTable$(Beam Flexure; 0.145; 2)
+'</tr> 
+'<tr> 
+NBSTable$(Column Shear; 0.285; 2)
+'</tr>
+'<tr> 
+NBSTable$(Foundation Compression; 0.75; 2)
+'</tr> 
+'</tbody>
+'</table>

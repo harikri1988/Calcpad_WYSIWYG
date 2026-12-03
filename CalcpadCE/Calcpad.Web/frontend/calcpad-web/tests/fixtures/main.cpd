@@ -1,0 +1,17 @@
+'Before include
+#include nested\values.cpd
+'After include
+result = included_value + 1
+#if result > 5
+'True branch
+#else
+'False branch
+#end if
+#for i = 1 : 2
+'Iteration
+'Next
+#loop
+#if 0
+'Invisible
+#end if
+'End

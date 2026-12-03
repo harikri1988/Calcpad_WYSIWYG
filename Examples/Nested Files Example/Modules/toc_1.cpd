@@ -1,0 +1,4 @@
+'<style>#toc, #toc hr{border: solid 1px #8cf;} #toc{width: 180mm; background:white; border-radius: 6pt; padding:12pt;} #toc li{list-style-type:none;} #toc ul{padding-left:1.5em;} #toc a{font: 12pt Tahoma;color:black;} #toc b{font: 16pt Tahoma;font-weight:bold;color:#06c;}</style>
+'<style> .toc-no-underline a{text-decoration:none;}</style>
+'<style>#toc a { font-weight: normal; text-decoration: none; color: black; background: none; width: auto; display: inline; }#toc li { margin-bottom: 4pt; list-style-type: none;}#toc ul { list-style: none; padding: 0; margin: 0; }</style>
+'<article><div id="toc"><b>TABLE OF CONTENTS</b><hr/></div>

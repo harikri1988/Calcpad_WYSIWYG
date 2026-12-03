@@ -1,0 +1,205 @@
+#hide
+#def path$ = "C:/Users/HarikrishnanPanikkav/Harikrishnan Consulting Engineers Pvt Ltd
+#include ./svg_drawing.cpd
+#show
+"Nail Capacities to NZS 3603:1993"
+
+'<strong>Timber Member Details</strong>'
+'<p class="ref">[Fig 4.2]</p>
+'<p>Select type of member joint: 
+'<table class="none" >
+'<tbody>
+'<tr>
+'<td style="text-align:center; vertical-align:bottom; padding:10px;">
+'<label for="opt1" style="cursor:pointer;">
+'<img style="height:120pt; display:block; margin:0 auto 10px;" src="./Images/singleshear.png">
+'<input name="Shear_Case" type="radio" id="opt1" value="1"/> Single shear
+'</label>
+'</td>
+'<td style="text-align:center; vertical-align:bottom; padding:10px;">
+'<label for="opt1a" style="cursor:pointer;">
+'<img style="height:120pt; display:block; margin:0 auto 10px;" src="./Images/doubleshear.png">
+'<input name="Shear_Case" type="radio" id="opt1a" value="2"/> Double shear
+'</label>
+'</td>
+'</tr>
+'</tbody>
+'</table>
+'<div id="Shear_Case" style="display:none;">'Shearcase = ? {1}'</div>
+#post
+'<p class="ref">[Clause 4.2.2.2(f)(i)]</p>
+'Thickness of first/central member , 't_1 = ? {45}*mm
+#if Shearcase ≡ 2
+	'<p class="ref">[Clause 4.2.2.2(f)(ii)]</p>
+	'Thickness of outer member, 't_0 = ? {45}*mm
+#end if
+'<p class="ref">[Clause 4.2.2.2(f)]</p>
+'Depth of penetration into outer member, 'p = ? {35}*mm
+'Timber Width, 'w_w = ? {140}mm
+#hide
+'Table 4.3 Matrix - Rows are Diameters, Columns are Strengths
+'Column Mapping: [1:Dia | 2:Group 5 | 3:Group 4 | 4:Group 3 | 5:Group 2 | 6:Group 1]
+T43 = [2.00; 268; 391; 550; 680; 743|2.24; 331; 476; 671; 824; 908|2.50; 407; 577; 812; 993; 1100|2.80; 504; 703; 990; 1200; 1350|3.15; 631; 863; 1220; 1470; 1660|3.55; 790; 1060; 1500; 1800; 2060|4.00; 990; 1310; 1840; 2200; 2540|4.50; 1240; 1610; 2270; 2690; 3130|5.00; 1510; 1930; 2720; 3210; 3770|5.30; 1690; 2140; 3010; 3540; 4190|6.00; 2130; 2660; 3740; 4370; 5220]
+#show
+'<strong>Nail Details</strong>'
+#def SelectNailSize$(ID$)
+	'Select Nail Size: <select name="ID$">
+	'<option value="2.00">2.00 mm</option>
+	'<option value="2.24">2.24 mm</option>
+	'<option value="2.50">2.50 mm</option>
+	'<option value="2.80">2.80 mm</option>
+	'<option value="3.15">3.15 mm</option>
+	'<option value="3.55">3.55 mm</option>
+	'<option value="4.00">4.00 mm</option>
+	'<option value="4.50">4.50 mm</option>
+	'<option value="5.00">5.00 mm</option>
+	'<option value="5.30">5.30 mm</option>
+	'<option value="6.00">6.00 mm</option>
+	'</select>
+	'<p id="ID$">Dia of nail,'d_a = ? {3.15}*mm'</p>
+#end def
+SelectNailSize$(Nail1) #{4.00}
+#def SelectTimberGroup$(ID$)
+	'Select Timber Group: <select name="ID$">
+	'<option value="5">J5</option>
+	'<option value="4">J4</option>
+	'<option value="3">J3</option>
+	'<option value="2">J2</option>
+	'<option value="1">J1</option>
+	'</select>
+	'<p id="ID$">Timber Group:'Timber_group = ? {5}'</p>
+#end def
+SelectTimberGroup$(Timber1) #{3}
+#hide
+'Logic: J5(5) -> Col 2, J4(4) -> Col 3, J3(3) -> Col 4, J2(2) -> Col 5, J1(1) -> Col 6
+'Formula to map Group to Column:
+Col_Index = 7 - Timber_group
+'Perform VLOOKUP on the matrix
+Q_k = sum(vlookup_eq(T43; d_a/mm; 1; Col_Index))*N
+#show
+'<p class="ref">[Table 4.3]
+'Characteristic strength of nail,'Q_k
+'Number of nails, 'n = ? {15}
+'Number of rows of nails, 'r = ? {3}
+'<strong>Checking the Adequacy of member width for connection</strong><br/>'
+'<img style="height:122pt; width:250pt;" src="./Images/NZS3603-Fig4.1-PositioningOfnails.png" alt="NZS3603-Fig4.1-PositioningOfBolts.png">
+'Required edge distance (top and bottom) 'S_edge = 5*d_a
+'Required spacing between rows, 'S_nails = 5*d_a
+'Required timber width, 'w_req = 2*(5*d_a) + (r - 1)*(5*d_a)
+#if w_w ≥ w_req
+	    '<span style="color:green;"><strong>Adequate: Actual width ('w_w') ≥ Required width ('w_req')</strong></span>
+#else
+	    '<span style="color:red;"><strong>Inadequate: Actual width ('w_w') < Required width ('w_req')</strong></span>
+#end if
+#if Shearcase ≡ 1
+	    '<h4>Case: Single Shear</h4>
+	    '<p class="ref">[Sec. 4.2.2.2(f)(i)]</p>    
+	    #hide
+	    cond_t1 = t_1 ≥ 10*d_a
+	    cond_p = p ≥ 10*d_a
+	    #show
+	    #if cond_t1 ∧ cond_p
+		        '<span style="color:green;"><strong>Full characteristic strength can be used</strong></span>
+		        k_red = 1.0
+	    #else
+		        '<span style="color:black;">Proportional reduction applied [Cl. 4.2.2.2(f)(i)]</span>
+		        k_t1 = min(1.0; t_1/(10*d_a))
+		        k_p = min(1.0; p/(10*d_a))
+		        k_red = min(k_t1; k_p)
+	    #end if
+	    #if t_1 < 5*d_a ∨ p < 5*d_a
+		        '<span style="color:red;"><strong>Nails are NON-load-bearing (t1 or p < 5*da)</strong></span>
+		        k_red = 0
+	    #end if 
+	'<p class="ref">[Clause 4.2.2.2 (d)]</p>
+	    'Factor for nails in double shear, 'k_ds_factor = 1.0
+#else if Shearcase ≡ 2
+	    '<h4>Case: Double shear</h4>
+	    '<p class="ref">[Sec. 4.2.2.2(f)(ii)]</p>
+	  #hide
+	    cond_t1 = t_1 ≥ 10*d_a
+	    cond_t0 = t_0 ≥ 7.5*d_a
+	    cond_p = p ≥ 7.5*d_a
+	    #show
+	
+	    #if cond_t1 ∧ cond_t0 ∧ cond_p
+		        '<span style="color:green;"><strong>Full characteristic strength can be used</strong></span>
+		        k_red = 1.0
+	    #else
+		        '<span style="color:orange;">Proportional reduction applied [Cl. 4.2.2.2(f)(ii)]</span>
+		        'Reduction factors:
+		        k_red_t1 = min(1.0; t_1/(10*d_a))
+		        k_red_t0 = min(1.0; t_0/(7.5*d_a))
+		        k_red_p = min(1.0; p/(7.5*d_a))
+		        
+		        k_red = min(k_red_t1; k_red_t0; k_red_p)
+	    #end if 
+	    'Threshold check for double shear validity
+	    #if t_0 < 5*d_a ∨ p < 5*d_a
+		        '<span style="color:red;"><strong>Note: Dimensions < 5*da. Reverting to Single Shear or non-bearing.</strong></span>
+		'<p class="ref">[Clause 4.2.2.2 (d)]</p>
+		   'Factor for nails in double shear,'k_ds_factor = 1.0
+	    #else
+		'<p class="ref">[Clause 4.2.2.2 (d)]</p>
+		        'Factor for nails in double shear, 'k_ds_factor = 2.0
+	    #end if
+#end if
+'Characteristic value from Table 4.3, 'Q_k_table = ? {0.504}kN
+'Adjusted characteristic strength, 'Q_k = k_red*Q_k_table
+
+'<strong>Modification Factors</strong>'
+'<p class="ref">[Sec. 2.7]</p>
+'Load duration factor, 'k_1 = ? {1.0}
+'<p class="ref">[Table 2.1]</p>
+'Green Timber factor, 'k_green = ? {1.0}
+'<p class="ref">[Clause 4.2.2.2 (c)]</p>
+'Nails in end grain, 'k_endgrain = ? {1.0}
+'<p class="ref">[Clause 4.2.2.2 (e)]</p>
+'Steel side plate factor, 'k_steel = ? {1.0}
+'<p class="ref">[Clause 4.2.2.2 (g)]</p>
+#hide
+#if n ≥ 50
+	    k_n_val = 1.3
+#else if n ≤ 4
+	    k_n_val = 1.0
+#else
+	    k_n_val = 1.0 + (1.3 - 1.0)/(50 - 4)*(n - 4)
+#end if
+
+k_n = k_n_val
+#show
+'Factor for number of nails, 'k_n
+k_total = k_1*k_green*k_endgrain*k_ds_factor*k_steel*k_n
+
+'<strong>Nominal Joint Strength</strong>'
+Q_n = n*k_total*Q_k
+'<p class="ref">[Sec 2.5]</p>
+'Strength reduction factor, 'φ = ? {0.8}
+'Design Strength of Connection, 'N_star = φ*Q_n
+
+'<div style="font:Tahoma; background-color:rgba(255,255,204,1)">
+'<strong>Detailing Requirements</strong>'
+'<p class="ref">[Table 4.2]</p>
+'From end of member, 'S_end = 10*d_a
+'From edge of member, 'S_edge = 5*d_a
+'Between nails along grain, 'p_along = 10*d_a
+'Between nails across grain, 'p_across = 3*d_a
+'</div>
+"Nail Capacities to NZS 3603 - In Withdrawal"
+'Shank dia of nail, 'd_a
+'Depth of penetration, 'p
+'Timber group: 'Timber_group
+#hide
+'Table 4.4 Matrix - Rows are Diameters, Columns are Withdrawal Strengths (N/mm)
+'Column Mapping: [1:Dia | 2:Group J5 | 3:Group J4 | 4:Group J3 | 5:Group 2 | 6:Group 1]]
+T44 = [2.0; 4.2; 5.5; 10.6; 15.3; 15.3|2.24; 4.7; 6.2; 11.9; 17.1; 17.1|2.50; 5.2; 6.8; 13.3; 24.5; 24.5|2.80; 5.8; 7.7; 14.9; 21.4; 21.4|3.15; 6.5; 8.6; 16.7; 24.1; 24.1|3.55; 7.3; 9.7; 18.9; 27.1; 27.1|4.00; 8.3; 11.0; 21.3; 30.4; 30.4|4.50; 9.3; 12.4; 23.9; 34.3; 34.3|5.00; 10.3; 13.8; 26.6; 38.1; 38.1|5.30; 10.9; 14.6; 28.1; 40.6; 40.6|6.00; 12.3; 16.6; 32.0; 45.7; 45.7]
+'Logic: J5(5) -> Col 2, J4(4) -> Col 3, J3(3) -> Col 4, J2(2) -> Col 5, J1(1) -> Col 6
+'Formula to map Group to Column:
+Col_Index = 7 - Timber_group
+'Perform VLOOKUP on the matrix
+Q_n_w = sum(vlookup_eq(T44; d_a/mm; 1; Col_Index))*N/mm
+#show
+'<p class="ref">[Table 4.3]
+'Characteristic withdrawal strength per millimeter for 1 nail, 'Q_n_w
+'strength reduction factor, 'φ
+'Design strength of connection in withdrawal, 'N_star_withdrawal = φ*n*Q_n_w*p

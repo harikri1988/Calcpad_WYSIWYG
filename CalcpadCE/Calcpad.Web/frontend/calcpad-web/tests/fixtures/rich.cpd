@@ -1,0 +1,5 @@
+#include nested\rich.cpd
+'<style>.fixture-note { color: rgb(12, 34, 56); }</style>
+'<span class="fixture-note">Styled text</span>
+f(x) = x^2
+$Plot{f(x) @ x = -1 : 1}

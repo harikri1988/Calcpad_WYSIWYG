@@ -1,0 +1,4 @@
+#include nested\image-style.cpd
+'<h1>Title</h1>
+'<h2>First</h2>
+'<h2>Second</h2>

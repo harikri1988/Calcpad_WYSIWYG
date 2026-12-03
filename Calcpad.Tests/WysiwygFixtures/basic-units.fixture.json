@@ -1,0 +1,17 @@
+{
+  "$schema": "./wysiwyg-fixture.schema.json",
+  "name": "basic-units-volume",
+  "description": "Representative dimensioned calculation used to compare the legacy render path with the adapter path.",
+  "source": "r = 5 cm\nh = 10 cm\nV = pi * r^2 * h\nV",
+  "expectedProjection": [
+    { "ordinal": 0, "start": 0, "end": 8, "text": "r = 5 cm" },
+    { "ordinal": 1, "start": 9, "end": 18, "text": "h = 10 cm" },
+    { "ordinal": 2, "start": 19, "end": 35, "text": "V = pi * r^2 * h" },
+    { "ordinal": 3, "start": 36, "end": 37, "text": "V" }
+  ],
+  "assertions": {
+    "legacyAndAdapterEquivalent": true,
+    "versionEchoRequired": true,
+    "renderedValuesContain": ["cm", "V"]
+  }
+}

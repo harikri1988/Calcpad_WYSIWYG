@@ -1,0 +1,10 @@
+{
+  "name": "calcpad-frontend",
+  "private": true,
+  "scripts": {
+    "test:wysiwyg": "tsx --test src/wysiwyg/__tests__/*.test.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0"
+  }
+}

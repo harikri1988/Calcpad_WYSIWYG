@@ -1,0 +1,30 @@
+f(x; n) = sin(n*x)
+n = [1; 2; 3]
+
+$Integral{f(x; 1) @ x = 0 : 360*10}
+
+g(x; n; a; b) = sum($Integral{f(x; n) @ x = a : b})
+
+
+
+δ_ss,P(P; L; E; I; x; a) = (x ≤ a)*(P*(L - a)*x/(6*L*E*I))*(L^2 - x^2 - (L - a)^2) + (x > a)*(P*(L - a)/(6*L*E*I)*((L/(L - a))*(x - a)^3 + (L^2 - (L - a)^2)*x - x^3))
+
+
+
+δ_ss,udl(w; L; E; I; a_1; a_2; x) = sum(sum($Integral{δ_ss,P(w; L; E; I; x; z) @ z = a_1 : a_2}))
+
+w = [1kN/m; 2kN/m; 3kN/m]
+L = 8m
+E = 205GPa
+I = 150*10^6*mm^4
+a_1 = [0m; 0m; 0m]
+a_2 = [8m; 8m; 8m]
+x = L/2
+z = 4m
+
+(5/384)*sum(w)*L^4/(E*I)|mm
+
+
+δ_ss,udl(w; L; E; I; a_1; a_2; x)
+
+$Repeat{$Integral{δ_ss,P(w.i; L; E; I; x; z) @ z = a_1.i : a_2.i} @ i = 1 : len(v)}

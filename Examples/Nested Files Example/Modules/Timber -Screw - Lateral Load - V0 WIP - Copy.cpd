@@ -1,0 +1,59 @@
+#hide
+#def path$ = "C:/Users/HarikrishnanPanikkav/Harikrishnan Consulting Engineers Pvt Ltd
+#include ./svg_drawing.cpd
+#show
+"Screw Capacities to NZS 3603:1993"
+
+'<strong>Timber Member Details</strong>'
+'Number of timber members, 'n_m = ? {2}
+'Thickness of first/central member (t1), 't_1 = ? {45}*mm
+'Timber Width, 'w_w = ? {140}mm
+
+'<strong>Nail Details</strong>'
+'Screw shank dia,'d_a = ? {3.81}mm
+'Number of screws, 'n = ? {2}
+'Number of rows of screws, 'r = ? {2}
+'Depth of penetration of screw, 'p = ? {35}*mm
+
+'<strong>Checking the Adequacy of member width for connection</strong><br/>'
+'<img style="height:122pt; width:250pt;" src="./Images/NZS3603-Fig4.1-PositioningOfnails.png" alt="NZS3603-Fig4.1-PositioningOfBolts.png">
+
+
+'<p class="ref">[Table 4.5]</p>
+'Characteristic strength from Table 4.5, 'Q_k = ? {1.025}kN
+
+'<strong>Modification Factors</strong>'
+'<p class="ref">[Sec. 2.7]</p>
+'Load duration factor, 'k_1 = ? {1.0}
+'<p class="ref">[Table 2.1]</p>
+'Green Timber factor, 'k_green = ? {1.0}
+'<p class="ref">[Clause 4.2.2.2 (c)]</p>
+'screws in end grain, 'k_endgrain = ? {1.0}
+'<p class="ref">[Clause 4.2.2.2 (e)]</p>
+'Steel side plate factor, 'k_steel = ? {1.0}
+
+k_screw = k_1*k_green*k_endgrain*k_steel
+
+'<strong>Nominal Joint Strength</strong>'
+Q_n = n*k_screw*Q_k
+'<p class="ref">[Sec 2.5]</p>
+'Strength reduction factor, 'φ = ? {0.8}
+
+'Design Strength of Connection, 'N_star = φ*Q_n
+
+'<div style="font:Tahoma; background-color:rgba(255,255,204,1)">
+'<strong>Detailing Requirements</strong>'
+'<p class="ref">[Fig. 4.1]</p>
+'From end of member, 'S_end = 10*d_a
+'From edge of member, 'S_edge = 5*d_a
+'Between nails along grain, 'p_along = 10*d_a
+'Between nails across grain, 'p_across = 3*d_a
+'</div>
+"Nail Capacities to NZS 3603 - In Withdrawal"
+
+'Shank dia of nail, 'd_a
+'Depth of penetration, 'p_depth = ? {45}*mm
+'<p class="ref">[Table 4.4]</p>
+'Characteristic withdrawal strength per millimeter for 1 nail, 'Q_n_withdrawal = ? {12.9}*N/mm
+'strength reduction factor, 'φ
+'Design strength of connection in withdrawal, 'N_star_withdrawal = φ*n*Q_n_withdrawal*p_depth

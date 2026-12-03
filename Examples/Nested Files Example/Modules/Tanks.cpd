@@ -1,0 +1,1422 @@
+#hide
+#def SupInf$(fn$; range$; Var$)
+	hide$
+	temp_Max = $Sup{fn$ @ range$}
+	temp_Min = $Inf{fn$ @ range$}
+	#if abs(temp_Max) > abs(temp_Min)
+		temp_MinMax = temp_Max
+	#else
+		temp_MinMax = temp_Min
+	#end if
+	Var$ = temp_MinMax
+	unhide$
+	#noc
+	Var$ = ExtremeValueOf(fn$)
+	#equ
+	Var$
+#end def
+g = 9.80665m/s^2
+#def Originator$ = HP
+#def CalcLocation$ = Structural Design of New Concrete Tank
+#def DwgReference$ = -
+#def ProjectName$ = New Tank - 30 Alexandra Road
+#def JobNo$ = ABCE 100-2024
+#def Checker$ = AB
+#def Date$ = Feb 26
+#def Rev$ = A
+#local
+#show
+#include ./Header Page.cpd
+#include ./toc_1.cpd
+#include ./AB Style V0.cpd
+#include ./NZS 1170.5 Seismic Loads from GPS - V0.cpd
+#include ./RC-Flexure V0.0.cpd
+#hide
+
+#global
+RingTensionCoeff_Case3 = [ _
+-0.1; 0; 0.1; 0.2; 0.3; 0.4; 0.5; 0.6; 0.7; 0.8; 0.9; 1.0|
+0; 0.474; 0.440; 0.395; 0.352; 0.308; 0.264; 0.215; 0.165; 0.111; 0.057; 0|
+0.4; 0.474; 0.440; 0.395; 0.352; 0.308; 0.264; 0.215; 0.165; 0.111; 0.057; 0|
+0.8; 0.423; 0.402; 0.381; 0.358; 0.330; 0.297; 0.249; 0.202; 0.145; 0.076; 0|
+1.2; 0.350; 0.355; 0.361; 0.362; 0.358; 0.343; 0.309; 0.256; 0.186; 0.098; 0|
+1.6; 0.271; 0.303; 0.341; 0.369; 0.385; 0.385; 0.362; 0.314; 0.233; 0.124; 0|
+2.0; 0.205; 0.260; 0.321; 0.373; 0.411; 0.434; 0.419; 0.369; 0.280; 0.151; 0|
+3.0; 0.074; 0.179; 0.281; 0.375; 0.449; 0.506; 0.519; 0.479; 0.375; 0.210; 0|
+4.0; 0.017; 0.137; 0.253; 0.367; 0.469; 0.545; 0.579; 0.553; 0.447; 0.256; 0|
+5.0; -0.008; 0.114; 0.235; 0.356; 0.469; 0.562; 0.617; 0.606; 0.503; 0.294; 0|
+6.0; -0.011; 0.103; 0.223; 0.343; 0.463; 0.566; 0.639; 0.643; 0.547; 0.327; 0|
+8.0; -0.015; 0.096; 0.208; 0.324; 0.443; 0.564; 0.661; 0.697; 0.621; 0.386; 0|
+10.0; -0.008; 0.095; 0.200; 0.311; 0.428; 0.552; 0.666; 0.730; 0.678; 0.433; 0|
+12.0; -0.002; 0.097; 0.197; 0.302; 0.417; 0.541; 0.659; 0.750; 0.720; 0.477; 0|
+14.0; 0.000; 0.098; 0.197; 0.299; 0.408; 0.531; 0.659; 0.761; 0.752; 0.513; 0|
+16.0; 0.002; 0.100; 0.198; 0.299; 0.403; 0.521; 0.650; 0.764; 0.776; 0.536; 0|
+20; 0; 0.108; 0.217; 0.325; 0.433; 0.541; 0.65; 0.758; 0.817; 0.603; 0|
+24; 0; 0.109; 0.218; 0.326; 0.435; 0.544; 0.653; 0.762; 0.839; 0.647; 0|
+32; 0; 0.109; 0.217; 0.326; 0.434; 0.543; 0.651; 0.76; 0.861; 0.721; 0|
+40; 0; 0.107; 0.214; 0.321; 0.428; 0.535; 0.642; 0.749; 0.866; 0.778; 0|
+48; 0; 0.105; 0.211; 0.316; 0.422; 0.527; 0.633; 0.738; 0.864; 0.82; 0|
+56; 0; 0.104; 0.208; 0.312; 0.417; 0.521; 0.625; 0.729; 0.859; 0.852; 0.852]
+HoopCoeffCircularTriangular(R; H_Total; FreeBoard; t; h_fromTop) = $Block{
+H = H_Total - FreeBoard; 
+Ratio = H^2/(2*R*t); 
+h_effFromTop = max(0m; h_fromTop - FreeBoard); 
+DepthFractionFromTop = h_effFromTop/H; 
+Coeff = if(Ratio ≡ 0; 0; Interpolate_Mxy(RingTensionCoeff_Case3; Ratio; DepthFractionFromTop)); 
+}
+MaxHoopCoeffCircularTriangular(R; H_Total; FreeBoard; t) = $Block{
+$Sup{HoopCoeffCircularTriangular(R; H_Total; FreeBoard; t; x) @ x = 0m : H_Total - 0.01mm}; 
+}
+RingTensionCoeff_Case4 = [ _
+-0.1; 0; 0.1; 0.2; 0.3; 0.4; 0.5; 0.6; 0.7; 0.8; 0.9; 1.01|
+0; 1.474; 1.34; 1.195; 1.052; 0.908; 0.764; 0.615; 0.465; 0.311; 0.154; 0.154|
+0.4; 1.474; 1.34; 1.195; 1.052; 0.908; 0.764; 0.615; 0.465; 0.311; 0.154; 0.154|
+0.8; 1.423; 1.302; 1.181; 1.058; 0.93; 0.797; 0.649; 0.502; 0.345; 0.166; 0.166|
+1.2; 1.35; 1.255; 1.161; 1.062; 0.958; 0.843; 0.709; 0.556; 0.385; 0.198; 0.198|
+1.6; 1.271; 1.203; 1.141; 1.069; 0.985; 0.885; 0.756; 0.614; 0.433; 0.224; 0.224|
+2; 1.205; 1.16; 1.121; 1.073; 1.011; 0.934; 0.819; 0.669; 0.48; 0.251; 0.251|
+3; 1.074; 1.079; 1.081; 1.075; 1.049; 1.006; 0.919; 0.779; 0.575; 0.31; 0.31|
+4; 1.017; 1.037; 1.053; 1.067; 1.069; 1.045; 0.979; 0.853; 0.647; 0.356; 0.356|
+5; 0.992; 1.014; 1.035; 1.056; 1.069; 1.062; 1.017; 0.906; 0.703; 0.394; 0.394|
+6; 0.989; 1.003; 1.023; 1.043; 1.063; 1.066; 1.039; 0.943; 0.747; 0.427; 0.427|
+8; 0.985; 0.996; 1.008; 1.024; 1.043; 1.064; 1.061; 0.997; 0.821; 0.486; 0.486|
+10; 0.992; 0.995; 1; 1.011; 1.028; 1.052; 1.066; 1.03; 0.878; 0.533; 0.533|
+12; 0.998; 0.997; 0.997; 1.002; 1.017; 1.041; 1.064; 1.05; 0.92; 0.577; 0.577|
+14; 1; 0.998; 0.997; 0.999; 1.008; 1.031; 1.059; 1.06; 0.952; 0.613; 0.613|
+16; 1.002; 1; 0.998; 0.999; 1.003; 1.021; 1.05; 1.064; 0.976; 0.636; 0.636|
+20; 1; 0.008; 0.017; 0.025; 0.033; 0.041; 0.05; 0.058; 1.017; 0.703; 0.394|
+24; 1; 0.009; 0.018; 0.026; 0.035; 0.044; 0.053; 0.062; 1.039; 0.747; 0.427|
+32; 1; -0.125; -0.25; -0.374; -0.499; -0.624; -0.749; -0.874; 1.061; 0.821; 0.486|
+40; 1; 0.007; 0.014; 0.021; 0.028; 0.035; 0.042; 0.049; 1.066; 0.878; 0.533|
+48; 1; 0.005; 0.011; 0.016; 0.022; 0.027; 0.033; 0.038; 1.064; 0.92; 0.577|
+56; 1; 0.003; 0.006; 0.008; 0.011; 0.014; 0.017; 0.02; 1.059; 0.613; 0.613]
+HoopCoeffCircularRectangular(R; H_Total; FreeBoard; t; h_fromTop) = $Block{
+H = H_Total - FreeBoard; 
+Ratio = H^2/(2*R*t); 
+h_effFromTop = max(0m; h_fromTop - FreeBoard); 
+DepthFractionFromTop = h_effFromTop/H; 
+Coeff = if(Ratio ≡ 0; 0; Interpolate_Mxy(RingTensionCoeff_Case4; Ratio; DepthFractionFromTop)); 
+}
+MaxHoopCoeffCircularRectangular(R; H_Total; FreeBoard; t) = $Block{
+$Sup{HoopCoeffCircularRectangular(R; H_Total; FreeBoard; t; x) @ x = 0m : H_Total - 0.01mm}; 
+}
+MomentCoeff_Case5 = [ _
+-0.1; 0; 0.1; 0.2; 0.3; 0.4; 0.5; 0.6; 0.7; 0.8; 0.9; 1|
+0; 0; 0.002; 0.0072; 0.0151; 0.023; 0.0301; 0.0348; 0.0357; 0.0312; 0.0197; 0|
+0.4; 0; 0.002; 0.0072; 0.0151; 0.023; 0.0301; 0.0348; 0.0357; 0.0312; 0.0197; 0|
+0.8; 0; 0.0019; 0.0064; 0.0133; 0.0207; 0.0271; 0.0319; 0.0329; 0.0282; 0.0187; 0|
+1.2; 0; 0.0016; 0.0058; 0.0111; 0.0177; 0.0237; 0.028; 0.0296; 0.0263; 0.0171; 0|
+1.6; 0; 0.0012; 0.0044; 0.0091; 0.0145; 0.0195; 0.0236; 0.0255; 0.0232; 0.0155; 0|
+2; 0; 0.0009; 0.0033; 0.0073; 0.0114; 0.0158; 0.0199; 0.0219; 0.0205; 0.0145; 0|
+3; 0; 0.0004; 0.0018; 0.004; 0.0063; 0.0092; 0.0127; 0.0152; 0.0153; 0.0111; 0|
+4; 0; 0.0001; 0.0007; 0.0016; 0.0033; 0.0057; 0.0083; 0.0109; 0.0118; 0.0092; 0|
+5; 0; 0; 0.0001; 0.0006; 0.0016; 0.0034; 0.0057; 0.008; 0.0094; 0.0078; 0|
+6; 0; 0; 0; 0.0002; 0.0008; 0.0019; 0.0039; 0.0062; 0.0078; 0.0068; 0|
+8; 0; 0; 0; -0.0002; 0; 0.0007; 0.002; 0.0038; 0.0057; 0.0054; 0|
+10; 0; 0; 0; -0.0002; -0.0001; 0.0002; 0.0011; 0.0025; 0.0043; 0.0045; 0|
+12; 0; 0; 0; -0.0001; -0.0002; 0; 0.0005; 0.0017; 0.0032; 0.0039; 0|
+14; 0; 0; 0; -0.0001; -0.0001; -0.0001; 0; 0.0012; 0.0026; 0.0033; 0|
+16; 0; 0; 0; 0; -0.0001; -0.0002; -0.0004; 0.0008; 0.0022; 0.0029; 0|
+20; 0; 0; 0; 0; 0; -0.0001; -0.0001; 0.0001; 0.0014; 0.0024; 0|
+24; 0; 0; 0; 0; 0; 0; 0; 0; 0.001; 0.002; 0|
+32; 0; 0; 0; 0; 0; 0; 0; 0; 0.0005; 0.0014; 0|
+40; 0; 0; 0; 0; 0; 0; 0; 0; 0.0003; 0.0011; 0|
+48; 0; 0; 0; 0; 0; 0; 0; 0; 0.0001; 0.0008; 0|
+56; 0; 0; 0; 0; 0; 0; 0; 0; 0; 0.0007; 0]
+MomentCoeffCircular(R; H_Total; FreeBoard; t; h_fromTop) = $Block{
+H = H_Total - FreeBoard; 
+Ratio = H^2/(2*R*t); 
+h_effFromTop = max(0m; h_fromTop - FreeBoard); 
+DepthFractionFromTop = h_effFromTop/H; 
+Coeff = if(Ratio ≡ 0; 0; Interpolate_Mxy(MomentCoeff_Case5; Ratio; DepthFractionFromTop)); 
+}
+MaxMomentCoeffCircular(R; H_Total; FreeBoard; t) = $Block{
+$Sup{MomentCoeffCircular(R; H_Total; FreeBoard; t; x) @ x = 0m : H_Total - 0.01mm}; 
+}
+ShearCoeff_Cir = [ _
+-1; 1|
+0; 0.245|
+0.4; 0.245|
+0.8; 0.234|
+1.2; 0.22|
+1.6; 0.204|
+2; 0.189|
+3; 0.158|
+4; 0.137|
+5; 0.121|
+6; 0.11|
+8; 0.096|
+10; 0.087|
+12; 0.079|
+14; 0.073|
+16; 0.068|
+20; 0.062|
+24; 0.055|
+32; 0.048|
+40; 0.043|
+48; 0.039|
+56; 0.036]
+ShearCoeff_Circular(R; H_Total; FreeBoard; t) = $Block{
+H = H_Total - FreeBoard; 
+Ratio = H^2/(2*R*t); 
+Coeff = if(Ratio ≡ 0; 0; Interpolate_Mxy(ShearCoeff_Cir; Ratio; 1)); 
+}
+#show
+hide$
+HoopT_Circular_Triangular(R; H_Total; FreeBoard; t; w; h_fromTop) = $Block{
+Coeff = HoopCoeffCircularTriangular(R; H_Total; FreeBoard; t; h_fromTop); 
+H = H_Total - FreeBoard; 
+HoopTension = Coeff*w*H*R; 
+}
+HoopT_Circular_Rect(R; H_Total; FreeBoard; t; p; h_fromTop) = $Block{
+Coeff = HoopCoeffCircularRectangular(R; H_Total; FreeBoard; t; h_fromTop); 
+HoopTension = Coeff*p*R; 
+}
+Moment_Circular(R; H_Total; FreeBoard; t; p; w; h_fromTop) = $Block{
+Coeff = MomentCoeffCircular(R; H_Total; FreeBoard; t; h_fromTop); 
+H = H_Total - FreeBoard; 
+HoopTension = Coeff*(w*H^3 + p*H^2); 
+}
+ShearAtBaseCircular(R; H_Total; FreeBoard; t; p; w) = $Block{
+Coeff = ShearCoeff_Circular(R; H_Total; FreeBoard; t); 
+H = H_Total - FreeBoard; 
+Shear = Coeff*(w*H^2 + p*H); 
+}
+WI(x) = tanh(0.866*2*x)/(0.866*2*x)
+Wc(x) = 0.230*2*x*tanh(3.68*0.5/x)
+Hi(x) = if(x < 1.33/2; 0.5 - 0.09375*(2*x); 0.375)
+hc(x) = 1 - (cosh(3.68*(0.5/x)) - 1)/(3.68*0.5/x*sinh(3.68*0.5/x))
+Tc_fn(x) = 2*π*sqrt(2)*(1/sqrt(3.68*tanh(3.68/(2*x))))
+NZS3106_Table_A2 = [ _
+-1; 0; 0.005; 0.01; 0.02; 0.05; 0.1; 0.15; 0.2; 0.3|
+1; 1.67; 1.67; 1.53; 1.32; 1; 0.76; 0.64; 0.56; 0.47|
+1.25; 1.08; 1.08; 1.04; 0.96; 0.82; 0.67; 0.58; 0.52; 0.44|
+2; 0.91; 0.91; 0.89; 0.84; 0.75; 0.63; 0.55; 0.5; 0.43]
+k_f(μ; ζ) = $Block{
+factor = Interpolate_Mxy(NZS3106_Table_A2; μ; ζ); 
+}
+unhide$
+'<!--'PlotHeight = 300";"PlotWidth = 150'<---->
+hide$
+
+
+
+'========================== STARTING OF ACTUAL CALCULATIONS =====================
+
+
+
+unhide$
+Heading1$(Symbols and Notations)
+'The following are the symbols and notations used in this calculation:
+hide$
+'Defining a few variables to format properly in the beginning
+a = 1m
+t = 100mm
+unhide$
+#noc
+'<h2>Nomenclature</h2>
+'<table class="ABStyleNoBorder">
+'    <thead>
+'        <tr><th>Symbol</th><th>Description</th></tr>
+'    </thead>
+'    <tbody>
+'        <tr><td>'a'</td><td>Radius of tank</td></tr>
+'        <tr><td>'C_0'</td><td>Peak Ground Acceleration (PGA) coefficient</td></tr>
+'        <tr><td>'C_d,ULS,C'</td><td>Design ULS seismic coefficient for the convective mode</td></tr>
+'        <tr><td>'C_d,ULS,I'</td><td>Design ULS seismic coefficient for the impulsive mode</td></tr>
+'        <tr><td>'C_h'</td><td>Spectral shape factor</td></tr>
+'        <tr><td>'f_C(d)'</td><td>Peak hydrodynamic convective force intensity</td></tr>
+'        <tr><td>'f_I(d)'</td><td>Peak hydrodynamic impulsive force intensity</td></tr>
+'        <tr><td>'f_Δe(d)'</td><td>Seismic increment of earth pressure</td></tr>
+'        <tr><td>'H'</td><td>Height of water/fluid above the tank wall base</td></tr>
+'        <tr><td>'h_c'</td><td>Height from the base to the C.G. of convective weight</td></tr>
+'        <tr><td>'h_I'</td><td>Height from the base to the C.G. of impulsive weight</td></tr>
+'        <tr><td>'H_bf'</td><td>Depth of soil backfill above tank base</td></tr>
+'        <tr><td>'H_free'</td><td>Freeboard in tank above maximum water level</td></tr>
+'        <tr><td>'H_wall'</td><td>Total height of tank wall above wall base</td></tr>
+'        <tr><td>'H_wt'</td><td>Depth of water table above the tank wall base</td></tr>
+'        <tr><td>'K_0'</td><td>Coefficient of earth pressure at rest</td></tr>
+'        <tr><td>'M_EQFL(d)'</td><td>Bending moment due to fluid seismic loads</td></tr>
+'        <tr><td>'M_EQG(d)'</td><td>Bending moment due to seismic earth pressure</td></tr>
+'        <tr><td>'M_FL(d)'</td><td>Bending moment due to static fluid pressure</td></tr>
+'        <tr><td>'M_GW(d)'</td><td>Bending moment due to ground water pressure</td></tr>
+'        <tr><td>'N_EP(d)'</td><td>Hoop tension due to static earth pressure</td></tr>
+'        <tr><td>'N_EQFL(d)'</td><td>Hoop tension due to fluid seismic loads</td></tr>
+'        <tr><td>'N_EQG(d)'</td><td>Hoop tension due to seismic earth pressure</td></tr>
+'        <tr><td>'N_FL(d)'</td><td>Hoop tension due to static fluid pressure</td></tr>
+'        <tr><td>'N_GW(d)'</td><td>Hoop tension due to ground water pressure</td></tr>
+'        <tr><td>'R_u,1170'</td><td>Return period factor (ULS)</td></tr>
+'        <tr><td>'Ratio'</td><td>Dimensionless tank geometry factor '(H^2/(2*a*t))'</td></tr>
+'        <tr><td>'S_p'</td><td>Structural performance factor</td></tr>
+'        <tr><td>'t'</td><td>Thickness of tank</td></tr>
+'        <tr><td>'T_c'</td><td>Fundamental period of the convective mode</td></tr>
+'        <tr><td>'T_I'</td><td>Fundamental period of the impulsive mode</td></tr>
+'        <tr><td>'V_H'</td><td>Total horizontal seismic shear at the base</td></tr>
+'        <tr><td>'W_C'</td><td>Equivalent convective weight of the fluid</td></tr>
+'        <tr><td>'W_I'</td><td>Equivalent impulsive weight of the fluid</td></tr>
+'        <tr><td>'W_Liquid'</td><td>Total weight of the liquid contents</td></tr>
+'        <tr><td>'x'</td><td>Vertical distance variable (depth from top)</td></tr>
+'        <tr><td>'x_c'</td><td>Ratio of radius to liquid height '(a/H)'</td></tr>
+'        <tr><td>'z_1170.5'</td><td>Seismic hazard factor</td></tr>
+'        <tr><td>'γ_bf'</td><td>Unit weight of soil backfill around tank</td></tr>
+'        <tr><td>'γ_c'</td><td>Unit weight of concrete</td></tr>
+'        <tr><td>'γ_w'</td><td>Unit weight of water</td></tr>
+'        <tr><td>'ζ_tank'</td><td>Damping ratio for the tank system</td></tr>
+'        <tr><td>'μ'</td><td>Structural ductility factor</td></tr>
+'    </tbody>
+'</table>
+#equ
+hide$
+
+
+
+
+
+
+
+'============================================================================
+'================================== TANK GEOMETRY ===========================
+'============================================================================
+
+
+
+
+
+unhide$
+
+break$
+Heading1$(Tank Geometry)
+'<table class="ABStyleNoBorder">
+'<tbody>
+'<tr><td>Radius of tank,</td><td>'a = ? {12.032}m/2'</td></tr>
+'<tr><td>Top of Wall above base,</td><td>'H_wall = ? {2.5}m'</td></tr>
+'<tr><td>Free board,</td><td>'H_free = ? {300}mm'</td></tr>
+'<tr><td>Depth of water near wall,</td><td>'H = H_wall - H_free'</td></tr>
+'<tr><td>Depth of fill near wall,</td><td>'H_bf = ? {1.5}m'</td></tr>
+'<tr><td>Depth of water table near wall,</td><td>'H_wt = ? {1.0}m'</td></tr>
+'<tr><td>Thickness of wall,</td><td>'t = ? {180}mm'</td></tr>
+'</tbody>
+'</table>
+'<hr>
+Ratio = H^2/(2*a*t)
+hide$
+
+
+
+
+
+
+'============================== LOADING ============================================
+
+
+unhide$
+break$
+Heading1$(Loading)
+Heading2$(Weights)
+'<table class="ABStyleNoBorder">
+'<tbody>
+'<tr><td>Unit weight of water,</td><td>'γ_w = ? {10}kN/m^3'</td></tr>
+'<tr><td>Unit weight of concrete,</td><td>'γ_c = ? {25}kN/m^3'</td></tr>
+'<tr><td>Unit weight of backfill,</td><td>'γ_bf = ? {18}kN/m^3'</td></tr>
+#split
+'<tr><td>Weight of tank walls,</td><td>'W_Wall = γ_c*H_wall*π*(2*a + t)*t'</td></tr>
+'<tr><td>Weight of water,</td><td>'W_Liquid = (π/4)*(2*a)^2*H*γ_w'</td></tr>
+#wrap
+'<tr><td>Angle of shearing resistance,</td><td>'φ_soil = ? {30}deg'</td></tr>
+'</tbody>
+'</table>
+
+'All values are estimated along the height fractions'
+#split
+'Depth from top,'h = range_hp(0m; H_wall; 0.1*H_wall)
+#wrap
+'<table class="ABStyleNoBorder">
+'<tbody>
+'<tr><td>Angle of shearing resistance,</td><td>'φ_soil = ? {30}deg'</td></tr>
+'</tbody>
+'</table>
+hide$
+
+
+
+
+
+
+'----------------------------------------- WATER PRESSURE LOADS ------------------------'
+
+
+
+
+unhide$
+break$
+Heading2$(Effect of Water Pressure)
+Heading3$(Hoop Tension and Bending Moment)
+'The following graphs show the variation of forces due to water pressure with height.'""ref$(PCA Tables)
+'<hr>
+'Unit weight of water,'γ_w
+'Key tank dimensions,'a""tab$""H""tab$""t""tab$""Ratio
+'Hoop tension,'N_FL(d) = HoopT_Circular_Triangular(a; H_wall; H_free; t; γ_w; d)
+'Bending moment,'M_FL(d) = Moment_Circular(a; H_wall; H_free; t; 0kPa; γ_w; d)
+'<hr>
+' <div style="background-color: white;width:750px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th>Water pressure(kPa)</th><th>Horizontal <br>Hoop Tension,'N_FL' (kN/m)</th><th>Vertical <br> Bending Moment,'M_FL' (kNm/m)</th></tr>
+#equ
+'</thead>
+'<tbody>
+'<!--'PlotHeight = 300'<---->'
+'<tr><td>'
+$Plot{if(d < H_free; 0kPa; γ_w*(d - H_free))|(H_wall - d) @ d = 0m : H_wall}
+'</td><td>'
+$Plot{N_FL(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td><td>'
+$Plot{M_FL(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td></tr>
+'</tbody>
+'</table>
+' </div>
+hide$
+C_N,Hoop_FL = vector_hp(len(h))
+$Repeat{C_N,Hoop_FL.i = HoopCoeffCircularTriangular(a; H_wall; H_free; t; h.i) @ i = 1 : len(h)}
+N_FL,H = vector_hp(len(h))*kN/m
+$Repeat{N_FL,H.i = N_FL(h.i) @ i = 1 : len(h)}
+C_M,FL = vector_hp(len(h))
+$Repeat{C_M,FL.i = MomentCoeffCircular(a; H_wall; H_free; t; h.i) @ i = 1 : len(h)}
+M_FL,V = vector_hp(len(h))*kNm/m
+$Repeat{M_FL,V.i = M_FL(h.i) @ i = 1 : len(h)}
+M = [h|C_N,Hoop_FL|mRound(N_FL,H/(kN/m); 0.01)|C_M,FL|mRound(M_FL,V/(kNm/m); 0.1)]
+unhide$
+tablefancy5$(M; "Depth From Top (m)"; "Hoop Tension Coeff."; "Hoop Tension (kN/m)"; "Moment Coeff"; "Bending Moment (kNm/m)"; "ABStyle")
+hide$
+
+
+
+unhide$
+Heading3$(Shear at base)
+hide$
+Coeff_ShearAtBase,FL = ShearCoeff_Circular(a; H_wall; H_free; t)
+unhide$
+'Coefficient of shear at the base,'Coeff_ShearAtBase,FL
+'Shear at base of walls,'V_w,base,FL = Coeff_ShearAtBase,FL*γ_w*H^2
+hide$
+
+
+
+
+
+
+'----------------------------------------- EARTH PRESSURE LOADS ------------------------'
+
+
+
+
+unhide$
+break$
+Heading2$(Earth Pressure Loads)
+'<table class="ABStyleNoBorder">
+'<tbody>
+'<tr><td>Total height of retaining soil height,</td><td>'H_bf' above wall base</td></tr>
+'<tr><td>Unit weight of backfill soil,</td><td>'γ_bf'</td></tr>
+'<tr><td>Angle of shearing resistance,</td><td>'φ_soil'</td></tr>
+'<tr><td>Coefficient of earth pressure at rest,</td><td>'K_0 = 1 - sin(φ_soil)'</td></tr>
+'</tbody>
+'</table>
+'<hr>
+#nosub
+'Key tank dimensions,'a""tab$""H_bf""tab$""t""tab$""Ratio_EP = H_bf^2/(2*a*t)
+#varsub
+N_EP(d) = HoopT_Circular_Triangular(a; H_wall; H_wall - H_bf; t; -1*K_0*γ_bf; d)
+M_EP(d) = Moment_Circular(a; H_wall; H_wall - H_bf; t; 0kPa; -1*K_0*γ_bf; d)
+'<hr>
+' <div style="background-color: white;width:750px">
+'<table class="ABStyleNoBorder">
+'<thead>
+'<tr><th>Earth Pressure (kPa)</th><th>Horizontal <br>Hoop Tension (kN/m)</th><th>Vertical <br> Bending Moment (kNm/m)</th></tr>
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{if(d < H_wall - H_bf; 0kPa; -1*K_0*γ_bf*(d - (H_wall - H_bf)))|(H_wall - d) @ d = 0m : H_wall}
+'</td><td>'
+$Plot{N_EP(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td><td>'
+$Plot{M_EP(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td></tr>
+'</tbody>
+'</table>
+' </div>
+hide$
+C_N,Hoop_EP = vector_hp(len(h))
+$Repeat{C_N,Hoop_EP.i = HoopCoeffCircularTriangular(a; H_wall; H_wall - H_bf; t; h.i) @ i = 1 : len(h)}
+N_EP,H = vector_hp(len(h))*kN/m
+$Repeat{N_EP,H.i = N_EP(h.i) @ i = 1 : len(h)}
+C_M,EP = vector_hp(len(h))
+$Repeat{C_M,EP.i = MomentCoeffCircular(a; H_wall; H_wall - H_bf; t; h.i) @ i = 1 : len(h)}
+M_EP,V = vector_hp(len(h))*kNm/m
+$Repeat{M_EP,V.i = M_EP(h.i) @ i = 1 : len(h)}
+M = [h|C_N,Hoop_EP|N_EP,H|C_M,EP|M_EP,V]
+unhide$
+tablefancy5$(M; "Depth From Top (m)"; "Hoop Tension Coeff."; "Hoop Tension (kN/m)"; "Moment Coeff"; "Bending Moment (kNm/m)"; "ABStyle")
+hide$
+
+
+
+unhide$
+Heading3$(Shear at base)
+hide$
+Coeff_ShearAtBase,EP = ShearCoeff_Circular(a; H_wall; H_wall - H_wt; t)
+unhide$
+'Coefficient of shear at the base,'Coeff_ShearAtBase,EP
+#split
+'Shear at base of walls,'V_w,base,EP = Coeff_ShearAtBase,EP*(-1*(1 - K_0)*γ_w)*H_wt^2
+#wrap
+hide$
+
+
+
+
+
+
+'----------------------------------------- GROUND WATER LOADS ------------------------'
+
+
+
+
+unhide$
+break$
+Heading2$(Ground Water Loads)
+'<table class="ABStyleNoBorder">
+'<tbody>
+'<tr><td>Total height of ground water,</td><td>'H_wt' above wall base</td></tr>
+'<tr><td>Coefficient of earth pressure at rest,</td><td>'K_0'</td></tr>
+'<tr><td>Effective <em>additional</em> lateral pressure from ground water,</td><td>'(1 - K_0)*γ_w'</td></tr>
+'</tbody>
+'</table>
+'<hr>
+#nosub
+'Key tank dimensions,'a""tab$""H_wt""tab$""t""tab$""Ratio_GW = H_wt^2/(2*a*t)
+#varsub
+N_GW(d) = HoopT_Circular_Triangular(a; H_wall; H_wall - H_wt; t; -1*(1 - K_0)*γ_w; d)
+M_GW(d) = Moment_Circular(a; H_wall; H_wall - H_wt; t; 0kPa; -1*(1 - K_0)*γ_w; d)
+'<hr>
+' <div style="background-color: white;width:750px">
+'<table class="ABStyleNoBorder">
+'<thead>
+'<tr><th>Earth Pressure (kPa)</th><th>Horizontal <br>Hoop Tension (kN/m)</th><th>Vertical <br> Bending Moment (kNm/m)</th></tr>
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{if(d < H_wall - H_wt; 0kPa; -1*(1 - K_0)*γ_w*(d - (H_wall - H_wt)))|(H_wall - d) @ d = 0m : H_wall}
+'</td><td>'
+$Plot{N_GW(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td><td>'
+$Plot{M_GW(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td></tr>
+'</tbody>
+'</table>
+' </div>
+hide$
+C_N,Hoop_GW = vector_hp(len(h))
+$Repeat{C_N,Hoop_GW.i = HoopCoeffCircularTriangular(a; H_wall; H_wall - H_wt; t; h.i) @ i = 1 : len(h)}
+N_GW,H = vector_hp(len(h))*kN/m
+$Repeat{N_GW,H.i = N_GW(h.i) @ i = 1 : len(h)}
+C_M,GW = vector_hp(len(h))
+$Repeat{C_M,GW.i = MomentCoeffCircular(a; H_wall; H_wall - H_wt; t; h.i) @ i = 1 : len(h)}
+M_GW,V = vector_hp(len(h))*kNm/m
+$Repeat{M_GW,V.i = M_GW(h.i) @ i = 1 : len(h)}
+M = [h|C_N,Hoop_GW|N_GW,H|C_M,GW|M_GW,V]
+unhide$
+tablefancy5$(M; "Depth From Top (m)"; "Hoop Tension Coeff."; "Hoop Tension (kN/m)"; "Moment Coeff"; "Bending Moment (kNm/m)"; "ABStyle")
+hide$
+
+
+
+unhide$
+Heading3$(Shear at base)
+hide$
+Coeff_ShearAtBase,GW = ShearCoeff_Circular(a; H_wall; H_wall - H_wt; t)
+unhide$
+'Coefficient of shear at the base,'Coeff_ShearAtBase,GW""Comment$(Effective H='H_wt')
+'Shear at base of walls,'V_w,base = Coeff_ShearAtBase,GW*(-1*(1 - K_0)*γ_w)*H_wt^2
+hide$
+
+
+
+
+
+
+'----------------------------------------- SEISMIC LOADS ------------------------'
+
+
+
+
+unhide$
+break$
+Heading2$(Seismic Loads from Fluid Inside)
+'<table class="ABStyleNoBorder">
+'<tbody>
+'<tr><td>Critical dimension for seismic effects of fluid,</td><td>'x_c = a/H'</td></tr>
+'<tr><td>Total weight of fluid,</td><td>'W_Liquid'</td></tr>
+'<tr><td>Depth of water,</td><td>'H'</td></tr>
+'</tbody>
+'</table>
+'Damping,'ζ_tank = ? {0.5}'%'""ref$(Table A2, NZS 3106)
+Heading3$(Fluid Seismic Masses)
+'<!--'PlotWidth = 400""PlotHeight = 250'<---->
+' <div style="background-color: white;">
+'<table class="none">
+'<tbody>
+'<tr><td>'
+'<p><small style="float:left; position:relative; top:10pt;">Ratio</small><center><strong> <small><b>Equivalent Weights of impulsive and convective contents</b></small></strong></center>
+'<div id="examplePlot2">'
+$Plot{WI(x) & x_c|WI(x_c) & Wc(x) & x_c|Wc(x_c) & Hi(x) & x_c|Hi(x_c) & hc(x) & x_c|hc(x_c) @ x = 0 : 8}
+'</td><td>'
+'&nbsp<br>
+'&nbsp<br>
+'&nbsp<br>
+'<small>
+#val
+#round 3
+'<p><b style="color:CornflowerBlue">━━━</b> <small>Wc/WL </small> &ensp;'
+'<b style="color:Gold">●</b> 'Wc(x_c)'</p><br/>
+'&nbsp<br>
+'<p><b style="color:BlueViolet">━━━</b> <small>hc/H </small> &ensp;'
+'<b style="color:LightSalmon">●</b> 'hc(x_c)'</p><br/>
+'<p><b style="color:MediumVioletRed">━━━</b> <small>HI/H </small> &ensp;'
+'<b style="color:MediumSpringGreen">●</b> 'Hi(x_c)'</p><br/>
+'<p><b style="color:Tomato">━━━</b> <small>WI/WL </small> &ensp;'
+'<b style="color:YellowGreen">●</b> 'WI(x_c)'</p><br/>
+#round default
+#varsub
+#equ
+'</small>
+'</td></tr>
+'</tbody>
+'</table>
+'</div>
+'<strong>From the graph</strong>'""ref$(Figure A4, NZS 3106)
+#nosub
+tab$""'Total Equivalent Convective weight,'W_C = Wc(x_c)*W_Liquid
+tab$""'Total Equivalent Impulsive weight,'W_I = WI(x_c)*W_Liquid
+tab$""'C.G. for equivalent impulsive weight,'h_I = Hi(x_c)*H
+tab$""'C.G. for equivalent convective weight,'h_c = hc(x_c)*H
+#varsub
+hide$
+
+
+
+
+
+
+
+unhide$
+break$
+Heading3$(Fluid Mass - Fundamental Periods)
+Heading4$(Impulsive Mode)
+'<hr>
+'<p>Type of tank: 
+'<input name="tankType" type="radio" id="opta" value="0.1"/>
+'<label for="opta">Ground supported tank</label>
+'<input name="tankType" type="radio" id="optb" value="0"/>
+'<label for="optb">Fully ground-embedded tank</label>
+'<div id="tankType" style="display:none;">Period of fundamental impulsive mode,'T_I = ? {0.1}s'</div> 
+'Period of fundamental impulsive mode,'T_I""ref$(A.2.2.1, NZS 3106)
+'<hr>
+Heading4$(Convective Mode)
+' <div style="background-color: white;width:500px">
+#noc
+'<p><small style="float:left; position:relative; top:10pt;">'T_c*sqrt(g/a)'</small><center><strong> <small><b>Fig. A3, NZS 3106</b></small></strong></center><br>
+#val
+tab$""'<b style="color:YellowGreen">●</b> 'Tc_fn(x_c)'</p>
+'<div style="margin-left: 50px;">'
+$Plot{Tc_fn(x) & x_c|Tc_fn(x_c) @ x = 0 : 8}
+#noc
+'&nbsp<br>
+'<p><small style="float:right; position:relative; bottom:40pt;">'a/H'</small>
+#equ
+'</div>
+'</div>
+'Period of fundamental convective mode,'T_c = Tc_fn(x_c)*sqrt(a/g)""ref$(Figure A3, NZS 3106)
+hide$
+
+
+'						SEISMIC COEFFICIENTS
+
+unhide$
+break$
+Heading3$(Seismic Coefficients)
+SelectImportanceLevel$
+#hide
+TR_ULS = ReturnPeriodULS(IL)
+TR_SLS = ReturnPeriodSLS(IL)
+
+R_u,1170 = TR_factor(TR_ULS)
+R_s,1170 = TR_factor(TR_SLS)
+'-39.233576176563616, 173.87556621280999
+#pre
+'Northing of the location:'Northing = ? {-39.233576176563616}
+'Easting of the location :'Easting = ? {173.87556621280999}
+Loc = [Northing; Easting]
+#post
+#val
+#round 13
+'<p style="text-align:right;">Site Northing and Easting:'Loc'</p>
+#round default
+#varsub
+#equ
+SelectSoilType$
+#hide
+Set_Z_factor$(Loc)
+#show
+'<hr>
+'Return period ,'TR_ULS'years for ULS and ,'TR_SLS'years for SLS'""ref$(Table 3.3,NZS 1170.0)
+'Hazard factor,'z_1170.5""ref$(Table 3.3, NZS 1170.5)
+'Return period factor,'R_u,1170'[ULS] and '""tab$""R_s,1170'[SLS]'""ref$(Table 3.5, NZS 1170.5)
+hide$
+
+
+
+
+
+
+unhide$
+Heading4$(Seismic Coefficients - Impulsive Mode)
+'Period of fundamental impulsive mode,'T_I
+hide$
+N_TD,I,ULS = N_TD(T_I; D_1170.5; TR_ULS)
+N_TD,I,SLS = N_TD(T_I; D_1170.5; TR_SLS)
+unhide$
+'Near fault factors:'N_TD,I,ULS'[ULS] and'""tab$""N_TD,I,SLS'[SLS]'""ref$(Cl.3.1.6, NZS 1170.5)
+#nosub
+'Spectral shape factor,'C_h,I = C_h(T_I; SoilType)""ref$(Table 3.1, NZS 1170.5)
+#varsub
+'Ductility for impulsive mode,'μ_I,ULS = 1.25""Comment$(ULS)'""tab$""μ_I,SLS = 1.0""Comment$(SLS)'""ref$(Table A1, NZS 3106:2009)
+C_ULS,I = C_h,I*z_1170.5*R_u,1170*N_TD,I,ULS
+C_SLS,I = C_h,I*z_1170.5*R_s,1170*N_TD,I,SLS
+'Structural performance factor,'S_p = 1""ref$(A2.1, NZS 3106)
+'<hr>
+#nosub
+'Correction factors,'K_f,ULS,I = k_f(μ_I,ULS; ζ_tank/100)""Comment$(ULS)
+tab$""tab$""tab$K_f,SLS,I = k_f(μ_I,SLS; ζ_tank/100)""Comment$(SLS)'""ref$(Table A2, NZS 3106)
+#varsub
+'<hr>
+'Design value of seismic coefficient for impulsive mode:'
+tab$""C_d,ULS,I = C_ULS,I*K_f,ULS,I*S_p""ref$(Sec. A2.1, NZS 3106)
+tab$""C_d,SLS,I = C_SLS,I*K_f,SLS,I*S_p""ref$(Sec. A2.1, NZS 3106)
+hide$
+
+
+
+
+
+unhide$
+Heading4$(Seismic Coefficients - Convective Mode)
+'Period of fundamental convective mode,'T_c
+hide$
+N_TD,C,ULS = N_TD(T_c; D_1170.5; TR_ULS)
+N_TD,C,SLS = N_TD(T_c; D_1170.5; TR_SLS)
+unhide$
+'Near fault factors:'N_TD,C,ULS'[ULS] and'""tab$""N_TD,C,SLS'[SLS]'""ref$(Cl.3.1.6, NZS 1170.5)
+#nosub
+'Spectral shape factor,'C_h,C = C_h(T_c; SoilType)""ref$(Table 3.1, NZS 1170.5)
+#varsub
+'Ductility for convective mode,'μ_C,ULS = 1.0""Comment$(ULS)'""tab$""μ_C,SLS = 1.0""Comment$(SLS)'""ref$(Table A1, NZS 3106:2009)
+C_ULS,C = C_h,C*z_1170.5*R_u,1170*N_TD,C,ULS
+C_SLS,C = C_h,C*z_1170.5*R_s,1170*N_TD,C,SLS
+'Structural performance factor,'S_p""ref$(A2.1, NZS 3106)
+'<hr>
+#nosub
+'Correction factors,'K_f,ULS,C = k_f(μ_C,ULS; ζ_tank/100)""Comment$(ULS)
+tab$""tab$""tab$K_f,SLS,C = k_f(μ_C,SLS; ζ_tank/100)""Comment$(SLS)'""ref$(Table A2, NZS 3106)
+#varsub
+'<hr>
+'Design value of seismic coefficient for convective mode:'
+tab$""C_d,ULS,C = C_ULS,C*K_f,ULS,C*S_p""ref$(Sec. A2.1, NZS 3106)
+tab$""C_d,SLS,C = C_SLS,C*K_f,SLS,C*S_p""ref$(Sec. A2.1, NZS 3106)
+hide$
+
+
+
+
+
+
+
+
+
+unhide$
+break$
+Heading3$(Horizontal seismic shear acting at the base of the tank)
+'Weight of roof,'W_R = ? {0}kN
+
+'<table class="ABStyleNoBorder">
+'<tbody>
+'<tr><td>Weight of tank walls</td><td>'W_Wall'</td></tr>
+'<tr><td>Weight of roof</td><td>'W_R = ? {0}kN'</td></tr>
+'<tr><td>Total equivalent convective weight</td><td>'W_C'</td></tr>
+'<tr><td>Total equivalent impulsive weight</td><td>'W_I'</td></tr>
+'</tbody>
+'</table>
+#split
+'Horizontal seismic shear,'V_H = sqrt((C_d,ULS,I*(W_I + W_Wall))^2 + (C_d,ULS,C*W_C)^2)""ref$(Sec. A3.3.31, NZS 3106)
+#wrap
+hide$
+
+
+
+
+unhide$
+break$
+Heading3$(Distribution of Seismic Forces)
+hide$
+
+
+
+
+
+unhide$
+Heading4$(Vertical distribution of Fluid Seismic Loads)
+w_tI = W_I*(6*h_I - 2*H)/(2*H^2)""ref$(A2.4, NZS 3106)
+w_bI = W_I*(4*H - 6*h_I)/(2*H^2)""ref$(A2.4, NZS 3106)
+w_tC = W_C*(6*h_c - 2*H)/(2*H^2)""ref$(A2.4, NZS 3106)
+w_bC = W_C*(4*H - 6*h_c)/(2*H^2)""ref$(A2.4, NZS 3106)
+#noc
+'Equivalent weights at a depth, 'd' from top are given by:
+#varsub
+#equ
+W_I(d) = if(d < H_free; 0kN/m; w_bI + (w_tI - w_bI)/H*(H - (d - H_free)))""ref$(A2.4, NZS 3106)
+W_C(d) = if(d < H_free; 0kN/m; w_bC + (w_tC - w_bC)/H*(H - (d - H_free)))""ref$(A2.4, NZS 3106)
+'Equivalent static horizontal forces:
+F_I(d) = C_d,ULS,I*W_I(d)""ref$(A3.3.2, NZS 3106)
+F_C(d) = C_d,ULS,C*W_C(d)""ref$(A3.3.2, NZS 3106)
+'<!--'PlotHeight = 300";"PlotWidth = 150'<---->
+'<hr>
+' <div style="background-color: white;width:720px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th>Impulsive Seismic Load,'F_I' (kN/m)</th><th>Convective Seismic Load,'F_C' (kN/m)</th><th>'sqrt(F_I^2 + F_C^2)' (kN/m)</th></tr>
+#equ
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{F_I(x)|(H_wall - x) @ x = 0m : H_wall}
+'</td><td>'
+$Plot{F_C(x)|(H_wall - x) @ x = 0m : H_wall}
+'</td><td>'
+$Plot{srss(F_I(x); F_C(x))|(H_wall - x) @ x = 0m : H_wall}
+'</td></tr>
+'</tbody>
+'</table>
+' </div>
+hide$
+
+
+
+
+
+
+unhide$
+break$
+Heading4$(Horizontal distribution of Fluid Seismic Forces)
+#noc
+'Peak intensity of hydrodynamic force at a depth,'d' from the top:'""ref$(A3.3.3, NZS 3106)
+#equ
+f_C(d) = 2*F_C(d)/(π*a)""tab$""f_I(d) = 2*F_I(d)/(π*a)
+
+Heading4$(Seismic actions on walls)
+#if t/a < 0.03
+	t/a'< 0.03. Hence, the tank is thin walled.'""ref$(A3.3.4, NZS 3106)
+#else
+	'<p class="err"> Thick walled tank. Needs attention.</p>'""ref$(A3.3.4, NZS 3106)
+	'Limiting dia = '2*t/0.03
+	'Proceeding with the thin wall assumption.
+#end if
+#noc
+'Peak intensity of hydrodynamic force at a given depth,'d' is given by:'
+#equ
+tab$""tab$""tab$""tab$""tab$""tab$""tab$""f(d) = sqrt(f_I(d)^2 + f_C(d)^2)
+'Hoop tension due to seismic loads:'N_EQFL(d) = $Block{
+p_0 = f(H_free); 
+p_1 = f(H_wall); 
+w = (p_1 - p_0)/H; 
+N_tri = HoopT_Circular_Triangular(a; H_wall; H_free; t; w; d); 
+N_rect = HoopT_Circular_Rect(a; H_wall; H_free; t; p_0; d); 
+N_tot = N_tri + N_rect; 
+}
+'Bending moment due to fluid seismic loads:'
+tab$""tab$""M_EQFL(d) = Moment_Circular(a; H_wall; H_free; t; f(H_free); (f(H_wall) - f(H_free))/H; d)
+hide$
+C_N,Hoop_EQFL = vector_hp(len(h))
+N_EQFL,H = vector_hp(len(h))*kN/m
+C_M,EQFL = vector_hp(len(h))
+M_EQFL,V = vector_hp(len(h))*kNm/m
+$Repeat{C_N,Hoop_EQFL.k = HoopCoeffCircularTriangular(a; H_wall; H_free; t; h.k) @ k = 1 : len(h)}
+$Repeat{N_EQFL,H.k = N_EQFL(h.k) @ k = 1 : len(h)}
+$Repeat{C_M,EQFL.k = MomentCoeffCircular(a; H_wall; H_free; t; h.k) @ k = 1 : len(h)}
+$Repeat{M_EQFL,V.k = M_EQFL(h.k) @ k = 1 : len(h)}
+M = [h/m|C_N,Hoop_EQFL|N_EQFL,H/(kN/m)|C_M,EQFL|M_EQFL,V/(kNm/m)]
+unhide$
+'<div style="background-color: white;width:750px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th>Seismic pressure on walls,'f(x)'(kPa)</th><th>Hoop Tension,'N_EQFL'(kN/m)</th><th>Bending Moment,'M_EQFL'(kNm/m)</th></tr> 
+#equ
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{f(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td><td> 
+$Plot{N_EQFL(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td><td>
+$Plot{M_EQFL(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td></tr>
+'</tbody>
+'</table>
+'</div>
+tablefancy5$(M; "Depth from top (m)";"Hoop Coeff"; "Hoop T. (kN/m)"; "Moment Coeff.";"B..M. (kNm/m)"; "ABStyle")
+hide$
+
+
+
+
+
+
+
+
+unhide$
+'<hr>
+'<h5>Shear at the base of walls due to fluid seismic loads</h5>
+hide$
+Coeff_ShearAtBase,EQFL = ShearCoeff_Circular(a; H_wall; H_free; t)
+unhide$
+'Seismic coefficient,'Coeff_ShearAtBase,EQFL""Comment$(For 'H')
+'Seismic pressure at top,'p_0 = f(H_free)
+'Seismic pressure at base,'p_1 = f(H_wall)
+w = (p_1 - p_0)/H
+'<hr>
+#split
+'Seismic shear at base of wall due to fluids,'
+tab$""tab$""V_w,base,EQFL = Coeff_ShearAtBase,EQFL*(p_0*H + w*H^2)
+#wrap
+hide$
+
+
+
+
+
+
+
+
+
+
+
+'------------------------------ SEISMIC LOADS FROM BACKFILL -----------------------
+
+
+
+
+
+
+unhide$
+break$
+Heading2$(Seismic Loads from Backfill)
+Heading3$(Earth Pressure during Earthquake)
+'Seismic force of the retained soil mass is estimated as per section A2.6 of NZS 3106.
+
+'Unit weight of backfill soil,'γ_bf
+'Coefficient of earth pressure at rest,'K_0
+'Radius of tank,'a
+hide$
+Ch = C_h(0s; 3)
+z_1170.5""tab$""R_u,1170""tab$""N_TD0 = N_TD(0s; D_1170.5; R_u,1170)
+unhide$
+'Peak Ground Acceleration,'C_0 = Ch*z_1170.5*R_u,1170*N_TD0""ref$(3.1.1 NZS 1170.5)
+'<hr>
+'Maximum seismic soil pressure due to unit weight of soil:'
+tab$""'At base:'f_Δeb = 0.5*C_0*γ_bf*H_bf
+tab$""'At top:'f_Δet = 1.5*C_0*γ_bf*H_bf
+hide$
+tab$""tab$""'At a depth d from top:'f_Δed(d) = $Block{
+x = H_wall - d; 
+d_0 = H_wall - H_bf; 
+d_1 = H_wall; 
+f_1 = 0.5*C_0*γ_bf*H_bf; 
+f_0 = 1.5*C_0*γ_bf*H_bf; 
+f = if(d < d_0; 0kPa; Interpolate(d_0 - d_0; f_0; d_1 - d_0; f_1; d - d_0)); 
+}
+f_Δe = vector_hp(len(h))*kPa
+$Repeat{f_Δe.k = f_Δed(h.k) @ k = 1 : len(h)}
+M = [h|mRound(f_Δe; 0.01kPa)]
+unhide$
+' <div style="background-color: white;width:720px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th colspan = 2><center>Earth Pressure during Earthquake,'f_Δe'(kPa)</center></th></tr> 
+#equ
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{f_Δed(x)|(H_wall - x) @ x = 0m : H_wall}
+'</td><td>
+tablefancy2$(M; "Depth from top (m)"; "Seismic Earth Pressure (kPa)"; "ABStyle")
+'</td></tr>
+'</tbody>
+'</table>
+'</div>
+hide$
+
+
+
+unhide$
+Heading3$(Stresses due to Seismic Earth Pressure)
+Heading4$(Hoop Stresses and Vertical Bending Moments)
+N_EQG(d) = $Block{
+f_Δeb = 0.5*C_0*γ_bf*H_bf; 
+f_Δet = 1.5*C_0*γ_bf*H_bf; 
+p_part = f_Δet; 
+w_part = (f_Δeb - f_Δet)/H_bf; 
+Hoop_rect = HoopT_Circular_Rect(a; H_wall; H_wall - H_bf; t; -1*p_part; d); 
+Hoop_tri = HoopT_Circular_Triangular(a; H_wall; H_wall - H_bf; t; -1*w_part; d); 
+Hoop = Hoop_tri + Hoop_rect; 
+}
+'<hr>
+p_part = f_Δet""tab$""w_part = (f_Δeb - f_Δet)/H_bf
+'<hr>
+M_EQG(d) = $Block{
+f_Δeb = 0.5*C_0*γ_bf*H_bf; 
+f_Δet = 1.5*C_0*γ_bf*H_bf; 
+p_part = f_Δet; 
+w_part = (f_Δeb - f_Δet)/H_bf; 
+M_value = Moment_Circular(a; H_wall; H_wall - H_bf; t; -1*p_part; -1*w_part; d); 
+}
+hide$
+C_N,Hoop_EQG = vector_hp(len(h))
+N_EQG,H = vector_hp(len(h))*kN/m
+C_M,EQG = vector_hp(len(h))
+M_EQG,V = vector_hp(len(h))*kNm/m
+$Repeat{C_N,Hoop_EQG.k = HoopCoeffCircularTriangular(a; H_wall; H_wall - H_bf; t; h.k) @ k = 1 : len(h)}
+$Repeat{N_EQG,H.k = N_EQG(h.k) @ k = 1 : len(h)}
+$Repeat{C_M,EQG.k = MomentCoeffCircular(a; H_wall; H_wall - H_bf; t; h.k) @ k = 1 : len(h)}
+$Repeat{M_EQG,V.k = M_EQG(h.k) @ k = 1 : len(h)}
+unhide$
+' <div style="background-color: white;width:750px">
+'<table class="ABStyleNoBorder">
+'<thead>
+'<tr><th>Seismic Earth Pressure (kPa)</th><th>Horizontal <br>Hoop Tension (kN/m)</th><th>Vertical <br> Bending Moment (kNm/m)</th></tr>
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{f_Δed(x)|(H_wall - x) @ x = 0m : H_wall}
+'</td><td>'
+$Plot{N_EQG(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td><td>'
+$Plot{M_EQG(d)|(H_wall - d) @ d = 0m : H_wall}
+'</td></tr>
+'</tbody>
+'</table>
+' </div>
+hide$
+C_T,Hoop,EQG = vector_hp(len(h))
+C_R,Hoop,EQG = vector_hp(len(h))
+C_M,Hoop,EQG = vector_hp(len(h))
+N_EQG,H = vector_hp(len(h))*kN/m
+M_EQG,V = vector_hp(len(h))*kNm/m
+$Repeat{C_T,Hoop,EQG.k = HoopCoeffCircularTriangular(a; H_wall; H_wall - H_bf; t; h.k) @ k = 1 : len(h)}
+$Repeat{C_R,Hoop,EQG.k = HoopCoeffCircularRectangular(a; H_wall; H_wall - H_bf; t; h.k) @ k = 1 : len(h)}
+$Repeat{N_EQG,H.i = HoopT_Circular_Rect(a; H_wall; H_wall - H_bf; t; -1*f_Δeb; (H_wall - h.i)) + HoopT_Circular_Triangular(a; H_wall; H_wall - H_bf; t; -1*(f_Δet - f_Δeb)/H_bf; (H_wall - h.i)) @ i = 1 : len(h)}
+
+$Repeat{M_EQG,V.i = Moment_Circular(a; H_wall; H_wall - H_bf; t; -1*f_Δeb; -1*(f_Δet - f_Δeb)/H_bf; (H_wall - h.i)) @ i = 1 : len(h)}
+M = [h|C_T,Hoop,EQG|C_R,Hoop,EQG|N_EQG,H|C_M,FL|M_EQG,V]
+unhide$
+tablefancy6$(M; "Depth From Top (m)"; "Hoop Tension Coeff(Triangular)";"Hoop Tension Coeff(Rectangular)"; "Hoop Tension (kN/m)"; "Moment Coeff"; "Bending Moment (kNm/m)"; "ABStyle")
+hide$
+
+
+
+unhide$
+Heading4$(Shear at base)
+'Coefficient of shear at base,'Coeff_ShearAtBase,EP
+#split
+V_w,base,EQG = Coeff_ShearAtBase,EP*-1*(f_Δeb*H_bf + (f_Δet - f_Δeb)/H_bf*H_bf^2)
+#wrap
+hide$
+
+
+'=====================================================================================
+'======================================= ANALYSIS RESULTS ============================
+'=====================================================================================
+
+unhide$
+break$
+Heading1$(Analysis Results)
+hide$
+
+
+'======================================= ULS COMBINATIONS =============================
+
+
+
+unhide$
+Heading2$(ULS Combinations)
+#noc
+'<h3> Combination 1:'1.2*G + 1.2*F_Lp'</h3>
+#varsub
+#equ
+N_1(d) = N_EP(d) + 1.2*N_FL(d)
+M_1(d) = M_EP(d) + 1.2*M_FL(d)
+hide$
+N_1H = vector_hp(len(h))*kN/m
+M_1V = vector_hp(len(h))*kNm/m
+$Repeat{N_1H.k = N_1(h.k) @ k = 1 : len(h)}
+$Repeat{M_1V.k = M_1(h.k) @ k = 1 : len(h)}
+M_arr = [h|mRound(N_1H; 0.1kN/m)/(kN/m)|(M_1V)/(kNm/m)]
+unhide$
+#equ
+' <div style="background-color: white;width:720px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th>Hoop Stress (kN/m)</th><th>Bending moment (kNm/m)</th><th></th></tr> 
+#equ
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{N_1(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+$Plot{M_1(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+tablefancy3$(M_arr; "Depth(m)"; "Hoop T. (kN/m)";"B. M. (kNm/m)"; "ABStyle")
+'</td></tr>
+'</tbody>
+'</table>
+N_1,max = $Sup{N_1(d) @ d = 0m : H_wall}
+M_1,max = $Sup{M_1(d) @ d = 0m : H_wall}|kNm/m
+'</div>
+hide$
+
+
+'----------------------------------------- COMBINATION 2 --------------------------
+
+
+unhide$
+break$
+#noc
+'<h3> Combination 2:'G + F_Lp + E_u,FullTank'</h3>
+#varsub
+#equ
+N_2(d) = N_EP(d) + N_FL(d) + N_EQFL(d)
+M_2(d) = M_EP(d) + M_FL(d) + M_EQFL(d)
+hide$
+N_2H = vector_hp(len(h))*kN/m
+M_2V = vector_hp(len(h))*kNm/m
+$Repeat{N_2H.k = N_2(h.k) @ k = 1 : len(h)}
+$Repeat{M_2V.k = M_2(h.k) @ k = 1 : len(h)}
+M_arr = [h|mRound(N_2H; 0.1kN/m)/(kN/m)|mRound(M_2V; 0.01kNm/m)/(kNm/m)]
+unhide$
+#equ
+' <div style="background-color: white;width:720px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th>Hoop Stress (kN/m)</th><th>Bending moment (kNm/m)</th><th></th></tr> 
+#equ
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{N_2(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+$Plot{M_2(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+tablefancy3$(M_arr; "Depth(m)"; "Hoop T. (kN/m)";"B. M. (kNm/m)"; "ABStyle")
+'</td></tr>
+'</tbody>
+'</table>
+N_2,max = $Sup{N_2(d) @ d = 0m : H_wall}
+M_2,max = $Sup{M_2(d) @ d = 0m : H_wall}|kNm/m
+'</div>
+hide$
+
+
+'----------------------------------------- COMBINATION 3 --------------------------
+
+
+unhide$
+break$
+#noc
+'<h3> Combination 3:'G + E_u,EmptyTank'(Tank Empty with EQ Loads of Soil Only)</h3>
+#varsub
+#equ
+N_3(d) = N_EQG(d)
+M_3(d) = M_EQG(d)
+hide$
+N_3H = vector_hp(len(h))*kN/m
+M_3V = vector_hp(len(h))*kNm/m
+$Repeat{N_3H.k = N_3(h.k) @ k = 1 : len(h)}
+$Repeat{M_3V.k = M_3(h.k) @ k = 1 : len(h)}
+M_arr = [h|mRound(N_3H; 0.1kN/m)/(kN/m)|mRound(M_3V; 0.01kNm/m)/(kNm/m)]
+unhide$
+#equ
+' <div style="background-color: white;width:720px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th>Hoop Stress (kN/m)</th><th>Bending moment (kNm/m)</th><th></th></tr> 
+#equ
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{N_3(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+$Plot{M_3(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+tablefancy3$(M_arr; "Depth(m)"; "Hoop T. (kN/m)";"B. M. (kNm/m)"; "ABStyle")
+'</td></tr>
+'</tbody>
+'</table>
+SupInf$(N_3(d); d = 0m:H_wall;N_3,max)|kN/m
+SupInf$(M_3(d); d = 0m:H_wall;M_3,max)|kNm/m
+'</div>
+hide$
+
+
+
+'----------------------------------------- COMBINATION 4 --------------------------
+
+
+
+unhide$
+break$
+#noc
+'<h3> Combination 4:'G + E_u,EmptyTank + F_e' (Tank Empty with static and dynamic soil pressures)</h3>
+#varsub
+#equ
+N_4(d) = N_EP(d) - N_EQG(d)
+M_4(d) = M_EP(d) - M_EQG(d)
+hide$
+N_4H = vector_hp(len(h))*kN/m
+M_4V = vector_hp(len(h))*kNm/m
+$Repeat{N_4H.k = N_4(h.k) @ k = 1 : len(h)}
+$Repeat{M_4V.k = M_4(h.k) @ k = 1 : len(h)}
+M_arr = [h|mRound(N_4H; 0.1kN/m)/(kN/m)|mRound(M_4V; 0.01kNm/m)/(kNm/m)]
+unhide$
+#equ
+' <div style="background-color: white;width:720px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th>Hoop Stress (kN/m)</th><th>Bending moment (kNm/m)</th><th></th></tr> 
+#equ
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{N_4(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+$Plot{M_4(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+tablefancy3$(M_arr; "Depth(m)"; "Hoop T. (kN/m)";"B. M. (kNm/m)"; "ABStyle")
+'</td></tr>
+'</tbody>
+'</table>
+SupInf$(N_4(d); d = 0m:H_wall;N_4,max)|kN/m
+SupInf$(M_4(d); d = 0m:H_wall;M_4,max)|kNm/m
+'</div>
+hide$
+
+
+
+'----------------------------------------- COMBINATION 5 --------------------------
+
+
+
+unhide$
+break$
+#noc
+'<h3> Combination 5:'G + E_u,FullTank + E_u,Soil'</h3>
+#varsub
+#equ
+N_5(d) = N_EP(d) + N_EQFL(d) + N_EQG(d)
+M_5(d) = M_EP(d) + M_EQFL(d) + M_EQG(d)
+hide$
+N_5H = vector_hp(len(h))*kN/m
+M_5V = vector_hp(len(h))*kNm/m
+$Repeat{N_5H.k = N_5(h.k) @ k = 1 : len(h)}
+$Repeat{M_5V.k = M_5(h.k) @ k = 1 : len(h)}
+M_arr = [h|mRound(N_5H; 0.1kN/m)/(kN/m)|mRound(M_5V; 0.01kNm/m)/(kNm/m)]
+unhide$
+#equ
+' <div style="background-color: white;width:720px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th>Hoop Stress (kN/m)</th><th>Bending moment (kNm/m)</th><th></th></tr> 
+#equ
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{N_5(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+$Plot{M_5(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+tablefancy3$(M_arr; "Depth(m)"; "Hoop T. (kN/m)";"B. M. (kNm/m)"; "ABStyle")
+'</td></tr>
+'</tbody>
+'</table>
+SupInf$(N_5(d); d = 0m:H_wall;N_5,max)|kN/m
+SupInf$(M_5(d); d = 0m:H_wall;M_5,max)|kNm/m
+'</div>
+hide$
+
+
+
+'----------------------------------------- COMBINATION 6 --------------------------
+
+
+
+unhide$
+break$
+#noc
+'<h3> Combination 6:'G + E_u,FullTank + F_e + E_u,Soil' </h3>
+#varsub
+#equ
+N_6(d) = N_EP(d) + N_EQFL(d) + N_EP(d) + N_EQG(d)
+M_6(d) = M_EP(d) + M_EQFL(d) + M_EP(d) + M_EQG(d)
+hide$
+N_6H = vector_hp(len(h))*kN/m
+M_6V = vector_hp(len(h))*kNm/m
+$Repeat{N_6H.k = N_6(h.k) @ k = 1 : len(h)}
+$Repeat{M_6V.k = M_6(h.k) @ k = 1 : len(h)}
+M_arr = [h|mRound(N_6H; 0.1kN/m)/(kN/m)|mRound(M_6V; 0.01kNm/m)/(kNm/m)]
+unhide$
+#equ
+' <div style="background-color: white;width:720px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th>Hoop Stress (kN/m)</th><th>Bending moment (kNm/m)</th><th></th></tr> 
+#equ
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{N_6(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+$Plot{M_6(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+tablefancy3$(M_arr; "Depth(m)"; "Hoop T. (kN/m)";"B. M. (kNm/m)"; "ABStyle")
+'</td></tr>
+'</tbody>
+'</table>
+SupInf$(N_6(d); d = 0m:H_wall;N_6,max)|kN/m
+SupInf$(M_6(d); d = 0m:H_wall;M_6,max)|kNm/m
+'</div>
+hide$
+
+
+
+'------------------------------------------ SLS COMBINATIONS ------------------------
+
+
+
+
+unhide$
+Heading2$(SLS Combinations)
+hide$
+
+
+'----------------------------------------- Combination 11 ----------------------------
+
+
+unhide$
+#noc
+'<h3> Combination 11:'G + F_e + F_gw + F_sh' </h3>
+#varsub
+#equ
+N_11(d) = N_EP(d)
+M_11(d) = M_EP(d)
+Note$(Ground Water and Shrinkage to be added)
+hide$
+N_11H = vector_hp(len(h))*kN/m
+M_11V = vector_hp(len(h))*kNm/m
+$Repeat{N_11H.k = N_11(h.k) @ k = 1 : len(h)}
+$Repeat{M_11V.k = M_11(h.k) @ k = 1 : len(h)}
+M_arr = [h|mRound(N_11H; 0.1kN/m)/(kN/m)|mRound(M_11V; 0.01kNm/m)/(kNm/m)]
+unhide$
+#equ
+' <div style="background-color: white;width:720px">
+'<table class="ABStyleNoBorder">
+'<thead>
+#noc
+'<tr><th>Hoop Stress (kN/m)</th><th>Bending moment (kNm/m)</th><th></th></tr> 
+#equ
+'</thead>
+'<tbody>
+'<tr><td>'
+$Plot{N_11(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+$Plot{M_11(d)|H_wall - d @ d = 0m : H_wall}
+'</td><td>
+tablefancy3$(M_arr; "Depth(m)"; "Hoop T. (kN/m)";"B. M. (kNm/m)"; "ABStyle")
+'</td></tr>
+'</tbody>
+'</table>
+SupInf$(N_11(d); d = 0m:H_wall;N_11,max)|kN/m
+SupInf$(M_11(d); d = 0m:H_wall;M_11,max)|kNm/m
+'</div>
+hide$
+
+
+
+
+'================================================= REINFORCEMENT DESIGN ===================
+
+
+unhide$
+break$
+Heading1$(Reinforcement Design)
+Heading2$(Design Values of Actions - ULS)
+'<table class="ABStyle">
+'<thead>
+'<tr><th>Combination</th><th>Max. Hoop Tension</th><th>Max. Bending Moment</th></tr>
+'</thead>
+'<tbody>
+'<tr><td>Combination 1</td><td>'N_1,max'</td><td>'M_1,max'</td></tr>
+'<tr><td>Combination 2</td><td>'N_2,max'</td><td>'M_2,max'</td></tr>
+'<tr><td>Combination 3</td><td>'N_3,max'</td><td>'M_3,max'</td></tr>
+'<tr><td>Combination 4</td><td>'N_4,max'</td><td>'M_4,max'</td></tr>
+'<tr><td>Combination 5</td><td>'N_5,max'</td><td>'M_5,max'</td></tr>
+'<tr><td>Combination 6</td><td>'N_6,max'</td><td>'M_6,max'</td></tr>
+hide$
+N_max = max(N_1,max; N_2,max; N_3,max; N_4,max; N_5,max; N_6,max)
+M_max = max(M_1,max; M_2,max; M_3,max; M_4,max; M_5,max; M_6,max)
+unhide$
+'<tr><td><b>Design Value</b></td><td>'N_max'</td><td>'M_max'</td></tr>
+'</tbody>
+'</table>
+hide$
+
+
+
+
+
+unhide$
+Heading2$(Reinforcement checks)
+'Overall thickness of wall,'t
+'Clear cover,'C_c = ? {75}mm
+'Diameter of vertical reinforcement,'Dia_wall = ? {6}mm
+'Spacing of reinforcement,'S_vert = ? {200}mm
+'Grade of reinforcement,'f_y = ? {485}MPa
+'Grade of concrete,'f_c = ? {30}MPa
+'Conservative compression in the element,'N_c = ? {0}kN/m
+'Effective depth,'d = t - C_c - Dia_wall/2
+φM_n,vert = φM_n,RC,spacing(t; d; Dia_wall; S_vert; f_y; f_c; N_c)
+check1$(M_max; φM_n,vert; r_M,wall)
+
+#val
+'<script src="./Modules/toc.js" type="text/javascript"></script>
+'<script>			
+'  window.addEventListener("load", function (event) {
+'    makeList({"target": "#toc", "parent": "article","maxLevel":3});
+'  });
+'</script>

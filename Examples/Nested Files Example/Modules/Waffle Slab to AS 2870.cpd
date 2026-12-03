@@ -1,0 +1,617 @@
+#local
+#include AB Style V0.cpd
+#include RC-Shear V0.0.cpd
+#hide
+#def Originator$ = HP
+#def CalcLocation$ = Waffle Slab Foundation
+#def DwgReference$ = -
+#def ProjectName$ = 42 Jellicoe Drive
+#def JobNo$ = ABCE 124-2025
+#def Checker$ = AB
+#def Date$ = <small><strong>Jun24</strong></small>
+#def Rev$ = A
+#show
+#include Header Page.cpd
+#global
+#def StiffeningBeamDepthForEdgeLiftCondition$(L$; S$; em$; ym$; P$)
+	Δ_allow = (12*60)/1700*in
+	#split
+	x = ((L$/ft)^0.35*(S$/ft)^0.88*(em$/ft)^0.74*(ym$/in)^0.76)/(12*(Δ_allow/in)*(P$/(lbf/ft))^0.01)
+	#wrap
+#end def 
+#hide
+
+
+
+
+
+
+
+
+#show
+Heading1$(Introduction)
+'Design of Waffle Slab Foundation for proposed building at 42 Jellicoe Drive.
+
+Heading1$(Geometry)
+'Length of foundation,'L_f = ? {8.85}m
+'Width of foundationm,'B_f = ? {3.9}m
+hline$
+'<strong>Slab</strong>'
+tab$""'Thickness of slab,'t_s = ? {100}mm
+hline$
+'<strong>Rib</strong>
+tab$""'Width of each rib,'b_r = ? {100}mm""tab$""'Depth of each ribs,'D_r = ? {320}mm
+tab$""'Spacing of ribs (Long direction),'S_rl = ? {1.2}mtab$""'and'""tab$""'(short direction)'S_rs = ? {1.2}m
+tab$""'Number of ribs:
+tab$""tab$""'(Long direction),'n_rl = ceiling(L_f/S_rl) - 1'and
+tab$""tab$""'(short direction)'n_rs = ceiling(B_f/S_rs) - 1
+hline$
+'<strong>Edge Beam</strong>
+tab$""'Width of each edge beam,'b_e = ? {300}mm""tab$""'Depth of each edge beam,'D_e = ? {320}mm
+#hide
+
+
+
+
+
+#show
+Heading1$(Material Properties)
+'Grade of concrete,'f_c = ? {30}MPa
+'Reinforcement grade,'f_y = ? {500}MPa
+#hide
+
+
+
+
+
+#show
+Heading1$(Loads)
+'Unit weight of concrete,'γ_c = 25kN/m^3
+
+'Dead load of external wall,'g_we = ? {0.8}kPa
+'Dead load of first floor,'g_f = ? {0.8}kPa
+'Dead load of roof,'g_r = ? {0.5}kPa
+
+'Imposed loads on floor,'q_f = ? {1.5}kPa
+'Imposed loads on roof,'q_r = ? {0.25}kPa
+#split
+'Line loads along wall (dead),'g_w = g_we*? {5.2}m + g_r*? {4.6}m + g_f*? {2}m
+'Line loads along wall (live),'q_w = q_r*? {4.6}m + q_f*? {2}m
+#wrap
+#hide
+
+
+
+
+
+#show
+Heading1$(Geotechnical Parameters)
+'Characteristic Surface Movement,'y_s = ? {40}mm""ref$(Max. for Type M soil, Table 2.3, AS 2870)
+'Depth of design soil suction change,'H_s = ? {1.5}m""ref$(Assumed from Table 2.5, AS 2870)
+'Allowable bearing pressure (ultimate),'ULSBearingPressure = ? {300}kPa
+'Safe baering pressure,'SBC = ULSBearingPressure/? {3}
+#hide
+
+
+
+
+
+#show
+break$
+Heading1$(Soil Pressure Check)
+Heading2$(Total Weight)
+#hide
+
+'================================================================================================
+'=============================================== PRESSURE CHECK: DEAD LOADS ON FOUNDATION =======
+'================================================================================================
+#show
+Heading3$(Dead Loads on Foundation)
+'Weight of slab,'G_s = L_f*B_f*t_s*γ_c
+hline$
+'Weight of long edge beams:
+tab$""G_el = 2*L_f*b_e*(D_e - t_s)*γ_c
+'Weight of short edge beams:'
+tab$""G_es = 2*(B_f - 2*b_e)*b_e*(D_e - t_s)*γ_c
+hline$
+#split
+'Weight of long ribs,'G_rl = n_rl*(L_f - 2*b_e)*b_r*(D_r - t_s)*γ_c
+'Weight of short ribs,'G_rs = n_rl*(L_f - 2*b_e - n_rl*b_r)*b_r*(D_r - t_s)*γ_c
+hline$
+'Weight of superstructure applied through walls (dead),'G_w = g_w*(2*L_f + 2*B_f)
+hline2$
+'Total dead load applied to soil,'G_total = G_s + G_el + G_es + G_rl + G_rs + G_w
+#wrap
+hline2$
+#hide
+
+
+'----------------------------------------------- PRESSURE CHECK: IMPOSED LOADS ON FOUNDATION
+#show
+Heading3$(Live Loads on Foundation)
+'Imposed load on slab,'Q_s = L_f*B_f*q_f
+'Weight of superstructure applied through walls (live),'Q_w = q_w*(2*L_f + 2*B_f)
+hline2$
+'Total dead load applied to soil,'Q_total = Q_s + Q_w
+#wrap
+hline2$
+#hide
+
+
+'--------------------------------------- PRESSURE CHECK
+#show
+Heading3$(Pressure Check)
+'Total ULS load on the foundation,'
+tab$""W_total = 1.2*G_total + 1.5*Q_total
+
+'Effective width of longitudinal edge beam,'
+tab$""b_e_eff,l = min(S_rs/2; b_e + 6*t_s)
+'Effective width of short edge beams,'
+tab$""b_e_eff,s = min(S_rl/2; b_e + 6*t_s)
+
+
+'Effective width of each longitudinal rib,'
+tab$""b_r,eff,l = min(S_rs; b_r + 16*t_s)
+'Effective width of each short rib,'
+tab$""b_r,eff,s = min(S_rl; b_r + 16*t_s)
+hline$
+'Area under long edge beams,'
+tab$""A_uel = 2*b_e_eff,l*L_f
+'Area under short edge beams,'
+tab$""A_ues = 2*b_e_eff,s*max(0m; (B_f - 2*b_e_eff,l - n_rl*b_r,eff,l))
+
+'Area under ribs (longitudinal),'
+tab$""A_url = n_rl*(L_f - 2*b_e)*b_r,eff,l
+'Area under ribs (short),'
+tab$""A_urs = n_rs*max(0m; (B_f - 2*b_e - n_rl*b_r,eff,l))*b_r,eff,s
+hline$
+'Total effective bearing area under foundation,'A_f_eff = A_uel + A_ues + A_uel + A_ues
+hline2$
+'Effective bearing pressure,'BearingPressure = W_total/A_f_eff
+'Allowable pressure,'SBC
+check$(BearingPressure; SBC)
+#hide
+
+
+
+
+
+
+
+'=============================================================================
+'========================================= EDGE LIFT CONDITION ===============
+'=============================================================================
+#show
+break$
+Heading1$(Edge Lift Condition)
+#hide
+'========================================= LONG DIRECTION DEFLECTION CHECK =========
+#show
+Heading2$(Edge Lift Condition - Long Direction - Deflection Check)
+'Reinforcement in edge beams,'A_st,e = ? {3}*π/4*(? {12}mm)^2
+'Reinforcement in ribs,'A_st,r = ? {1}*π/4*(? {12}mm)^2
+'Total Reinforcement,'A_st,l = 2*A_st,e + n_rl*A_st,r
+hline$
+Heading3$(Edge Lift Condition: Long Direction - Centre of Gravity)
+Ac = B_f*t_s""tab$""Acs = 9*A_st,l
+y_c = t_s/2""tab$""tab$""tab$""y_s = D_r - 75mm
+Ay_1 = Ac*y_c|cm^3""tab$""tab$""Ay_2 = Acs*y_s|cm^3
+hline$
+'Distance to C.G. from top fiber to neutral axis,'y_bar,l = (Ay_1 + Ay_2)/(Ac + Acs)|mm
+#hide
+
+
+
+#show
+Heading3$(Edge Lift Condition: Long Direction - Moment of Inertia)
+I_0,1 = (B_f*t_s^3)/12 + Ac*(abs(t_s/2 - y_bar,l))^2
+I_0,2 = Acs*(abs(D_r - 75mm - y_bar,l))^2
+I_long = I_0,1 + I_0,2|cm^4
+'Long direction: Section modulus, top,'S_T,long = I_long/abs(y_bar,l - t_s/2)
+'Long direction: section modulues,bottom,'S_B,long = I_long/abs(D_r - 75mm - y_bar,l)
+#hide
+
+
+
+
+
+
+#show
+Heading3$(Edge Lift Condition: Long Direction - Allowable Deflection)
+'Youngs modulus of concrete,'E_c = ? {23.5}GPa
+'Youngs modulus of steel,'E_s = 1200*ULSBearingPressure|MPa
+'Moment of inertia for the direction,'I = I_long
+β = 1/12*root(E_c*(I/in^4)/E_s; 4)*ft|m
+'Critical length of deflection calculation,'L_eff,l = min(L_f; 6*β)
+
+'Allowable deflectionm,'Δ_allow = L_eff,l/800|mm
+Heading3$(Edge Lift Condition: Long Direction - Deflection Estimate)
+'Length,'L = L_eff,l/ft
+'Spacing of ribs,'S = S_rl/ft
+H_s';'y_m = 0.5*y_s""ref$(Section F2, As 2870)
+em = (H_s/8m + y_m/36mm)*mm/in
+y_m_in = y_m/in
+d = D_r/in
+'Load on the beam,'P = (1.2*(g_w + b_e*D_e*γ_c) + 1.5*q_w)/lbf/ft
+'Expected deflection,'Δ = (L^0.35*S^0.88*em^0.74*y_m_in^0.76)/(15.9*d^0.85*P^0.01)*in|mm
+
+check$(Δ; Δ_allow)
+#hide
+
+
+
+
+
+
+'========================================= SHORT DIRECTION DEFLECTION CHECK =========
+#show
+Heading2$(Edge Lift Condition: Short Direction - Deflection Check)
+'Reinforcement in edge beams,'A_st,e = ? {3}*π/4*(? {12}mm)^2
+'Reinforcement in ribs,'A_st,r = ? {1}*π/4*(? {12}mm)^2
+'Total Reinforcement,'A_st,s = 2*A_st,e + n_rs*A_st,r
+hline$
+Heading3$(Edge Lift Condition: Short Direction - Centre of Gravity)
+Ac = L_f*t_s""tab$""Acs = 9*A_st,l
+y_c = t_s/2""tab$""tab$""tab$""y_s = D_r - 75mm
+Ay_1 = Ac*y_c|cm^3""tab$""tab$""Ay_2 = Acs*y_s|cm^3
+hline$
+'Distance to C.G. from top fiber to neutral axis,'y_bar,l = (Ay_1 + Ay_2)/(Ac + Acs)|mm
+#hide
+
+
+
+#show
+Heading3$(Edge Lift Condition: Short Direction - Moment of Inertia)
+I_0,1 = (L_f*t_s^3)/12 + Ac*(abs(t_s/2 - y_bar,l))^2
+I_0,2 = Acs*(abs(D_r - 75mm - y_bar,l))^2
+I_short = I_0,1 + I_0,2|cm^4
+#hide
+
+
+
+
+
+
+#show
+Heading3$(Edge Lift Condition: Short Direction - Allowable Deflection)
+'Youngs modulus of concrete,'E_c
+'Youngs modulus of steel,'E_s
+'Moment of inertia for the direction,'I = I_short
+β = 1/12*root(E_c*(I/in^4)/E_s; 4)*ft|m
+'Critical length of deflection calculation,'L_eff,s = min(B_f; 6*β)
+
+'Allowable deflectionm,'Δ_allow = L_eff,s/800|mm
+Heading3$(Edge Lift Condition: Short Direction - Deflection Estimate)
+'Length,'L = L_eff,s/ft
+'Spacing of ribs,'S = S_rs/ft
+H_s';'y_m = 0.5*y_s""ref$(Section F2, As 2870)
+em = (H_s/8m + y_m/36mm)*mm/in
+y_m_in = y_m/in
+d = D_r/in
+'Load on the beam,'P = (1.2*(g_w + b_e*D_e*γ_c) + 1.5*q_w)/lbf/ft
+'Expected deflection,'Δ = (L^0.35*S^0.88*em^0.74*y_m_in^0.76)/(15.9*d^0.85*P^0.01)*in|mm
+
+check$(Δ; Δ_allow)
+#hide
+
+
+
+
+'========================================= LONG DIRECTION FLEXURAL CHECK =========
+#show
+Heading2$(Edge Lift Condition: Strength Demands)
+Heading3$(Edge Lift Condition: Long Direction Moments)
+Heading4$(Estimated Bending Moment Demand)
+'Length,'L = L_eff,l/ft
+'Spacing of ribs,'S = S_rl/ft
+H_s';'y_m = 0.5*y_s""ref$(Section F2, As 2870)
+em = (H_s/8m + y_m/36mm)*mm/in
+y_m_in = y_m/in
+d = D_r/in
+'Load on the beam,'P = (1.2*(g_w + b_e*D_e*γ_c) + 1.5*q_w)/lbf/ft
+'Expected bending moment:'
+#split
+tab$""M_star,l = ((S^0.10*(d*em)^0.78*y_m_in^0.66)/(7.2*L^0.0065*P^0.04))*kip*ft/ft|kNm/m
+#wrap
+Heading3$(Edge Lift Condition: Short Direction Moments)
+'Expected bending moment (short):'
+tab$""M_star,s = d^0.35*((19 + em)/57.75)*M_star,l
+Heading3$(Estimated Capacity)
+Heading4$(Long Direction Capacity)
+'Area of steel ,'A_st,l
+'Approximate lever arm,'z_long = D_r - 75mm - 10mm - (12mm)/2 - y_bar,l
+'Yield stress in steel,'f_y
+'Nominal moment capacity,'φM_n,long_total = 0.9*A_st,l*f_y*z_long|kNm
+Heading4$(Short Direction Capacity)
+'Area of steel ,'A_st,s
+'Approximate lever arm,'z_short = z_long - 25mm
+'Yield stress in steel,'f_y
+'Nominal moment capacity,'φM_n,short_total = 0.9*A_st,s*f_y*z_short|kNm
+Heading4$(Flexural Capacity Check)
+'<h5> Long Direction Check </h5>
+'Demand on the foundation,'M_star,l_total = B_f*M_star,l|kNm
+'Capacity in long direction,'φM_n,long_total
+check$(M_star,l_total; φM_n,long_total)
+'<h5> Short Direction Check </h5>
+'Demand on the foundation,'M_star,s_total = L_f*M_star,s|kNm
+'Capacity in long direction,'φM_n,short_total
+check$(M_star,s_total; φM_n,short_total)
+#hide
+
+
+
+
+
+'========================================= LONG DIRECTION SHEAR CHECK =========
+#show
+Heading3$(Edge Lift Condition: Long Direction Shear)
+Heading4$(Estimated Shear Force Demand)
+'Length,'L = L_eff,l/ft
+'Spacing of ribs,'S = S_rl/ft
+H_s';'y_m = 0.5*y_s""ref$(Section F2, As 2870)
+em = (H_s/8m + y_m/36mm)*mm/in
+y_m_in = y_m/in
+d = D_r/in
+'Load on the beam,'P = (1.2*(g_w + b_e*D_e*γ_c) + 1.5*q_w)/lbf/ft
+#wrap
+'Expected Shear force:'
+tab$""V_star,l = ((L^0.07*d^0.40*P^0.03*em^0.16*y_m_in^0.67)/(3*S^0.0015))*kip/ft|kN/m
+Heading4$(Estimated Shear Capacity)
+'<h5>Section Dimensions</h5>'
+'<strong>Cross Section</strong>'
+'Width of section, 'b_w = b_r
+'Depth of section, 'D = D_r
+'<strong>Reinforcement Related</strong>'
+'Clear cover, 'C_c = 75mm
+'Number of longitudinal reinforcing bars, 'n_bt = ? {1}
+'Diameter of <ins>longitudinal</ins> reinforcement, 'd_b = ? {12}mm
+'Diameter of <ins>transverse</ins> reinforcement,'d_t = ? {8}mm
+'Number of legs of <ins>transverse</ins> reinforcement, 'n_v,leg = ? {1}
+'Spacing of <ins>transverse</ins> direction, 's_v = ? {150}mm
+#post
+'<strong>Derived section properties for design</strong>'
+'Area of tension steel, 'A_s = n_bt*π/4*d_b^2
+'Effective depth of section, 'd = D - C_c - d_t - d_b/2
+'Reinforcement percentage, 'p_w = A_s/(b_w*d)|%'<span style = "color:gray;"><i>[Sec.9.1]</i></Span>
+'Effective shear area, 'A_cv = b_w*d'<span style = "color:gray;"><i>[Sec 9.3.9.3.3]</i></Span>
+'Area of shear reinforcement,'A_v = n_v,leg*π/4*d_t^2
+'Area of shear reinforcement per unit length,'A_v/s_v|mm^2/m
+#show
+
+'<h5>Material properties</h5>
+'<strong>Concrete</strong>'
+'Grade of concrete, 'f_c
+'Maximum aggregate size,'S_agg = ? {20}mm
+'<strong>Reinforcement</strong>'
+'Grade of <em>transverse</em> reinforcement, 'f_yt = f_y
+
+#post
+
+'<h5> Shear Strength Provided by Concrete </h5>'
+'<strong>Nominal shear strength provided by concrete for normal density concrete</strong>''<span style = "color:gray;"><i>[Sec.9.3.9.3.4]</i></Span>
+#hide
+#post
+'Basic shear strength of concrete, 'v_b(f_c)'<span style = "color:gray;"><i>[Sec.9.3.9.3.4]</i></Span>
+'Aggregate size factor, 'k_a(S_agg)'<span style = "color:gray;"><i>[Sec. 9.3.9.3.4]</i></Span>
+#hide
+V_s,min = 1/16*sqrt(f_c/MPa)*MPa*b_w*d'<span style = "color:gray;"><i>[Sec.9.3.9.4.14; (Eq.9-10)]</i></Span>
+
+A_v,min = if(D ≤ 250mm; 0mm^2; V_s,min*s_v/d/f_yt)|mm^2'<span style = "color:gray;"><i>[Sec.9.3.9.4.2; (Eq.9-7)]</i></Span>
+
+k_d = if(A_v ≥ A_v,min; 1.0; if(d > 400mm; (400mm/d)^0.25; 1.0))'<span style = "color:gray;"><i>[Sec.9.3.9.3.4(a)]</i></Span>
+#post
+'Shear resistance by concrete, '
+v_c$(d; f_c; S_agg; p_w)
+
+'Nominal shear strength provided by the concrete for normal density concrete, '
+V_c = v_c*A_cv|kN'<span style = "color:gray;"><i>[Sec.9.3.9.3.4 (Eq.9-5)]</i></Span>
+V_s$(A_v; s_v; f_y; d)
+'EqnWithRef$(Strength reduction factor for shear,'φ_v = 0.75; Sec.2.3.2.2)
+'EqnWithRef$(Safe shear capacity, 'φV_c = φ_v*(V_c + V_s)|kN;Cl.7.5.3,NZS3101)
+Heading4$(Shear Capacity Check)
+'Demand on the foundation,'V_star,l_total = B_f*V_star,l|kN
+'Capacity in long direction,'φV_n,long_total = n_rl*φV_c
+check$(V_star,l_total; φV_n,long_total)
+#hide
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+'===============================================================================
+'========================================= CENTRE LIFT CONDITION ===============
+'===============================================================================
+#show
+break$
+Heading1$(Centre Lift Condition)
+#hide
+'========================================= LONG DIRECTION DEFLECTION CHECK =========
+#show
+Heading2$(Centre Lift Condition - Long Direction - Deflection Check)
+'Reinforcement in edge beams,'A_st,e
+'Reinforcement in ribs,'A_st,r
+'Total Reinforcement,'A_st,l
+hline$
+Heading3$(Centre Lift Condition: Long Direction - Centre of Gravity)
+'Distance to C.G. from top fiber to neutral axis,'y_bar,l = (Ay_1 + Ay_2)/(Ac + Acs)|mm
+#hide
+
+
+
+#show
+Heading3$(Centre Lift Condition: Long Direction - Moment of Inertia)
+'Long direction: Section modulus, top,'S_T,long = I_long/abs(y_bar,l - t_s/2)
+'Long direction: section modulues,bottom,'S_B,long = I_long/abs(D_r - 75mm - y_bar,l)
+#hide
+
+
+
+
+
+
+#show
+Heading3$(Centre Lift Condition: Long Direction - Allowable Deflection)
+'Youngs modulus of concrete,'E_c
+'Youngs modulus of steel,'E_s
+'Moment of inertia for the direction,'I = I_long
+β = 1/12*root(E_c*(I/in^4)/E_s; 4)*ft|m
+'Critical length of deflection calculation,'L_eff,l = min(L_f; 6*β)
+'Allowable deflectionm,'Δ_allow = L_eff,l/360|mm
+Heading3$(Centre Lift Condition: Long Direction - Deflection Estimate)
+'Length,'L = L_eff,l/ft
+'Spacing of ribs,'S = S_rl/ft
+H_s';'y_m = 0.5*y_s""ref$(Section F2, As 2870)
+em = (H_s/8m + y_m/36mm)*mm/in
+y_m_in = y_m/in
+d = D_r/in
+'Load on the beam,'P = (1.2*(g_w + b_e*D_e*γ_c) + 1.5*q_w)/lbf/ft
+'Expected deflection,'Δ = ((y_m_in*L)^0.205*S^1.059*P^0.523*em^1.296)/(380*d^1.214)*in|mm
+check$(Δ; Δ_allow)
+#hide
+
+
+
+
+
+
+'========================================= SHORT DIRECTION DEFLECTION CHECK =========
+#show
+Heading2$(Centre Lift Condition: Short Direction - Deflection Check)
+'Reinforcement in edge beams,'A_st,e
+'Reinforcement in ribs,'A_st,r
+'Total Reinforcement,'A_st,s
+hline$
+Heading3$(Centre Lift Condition: Short Direction - Centre of Gravity)
+'Distance to C.G. from top fiber to neutral axis,'y_bar,l
+#hide
+
+
+
+#show
+Heading3$(Centre Lift Condition: Short Direction - Moment of Inertia)
+I_short
+#hide
+
+
+
+
+
+
+#show
+Heading3$(Centre Lift Condition: Short Direction - Allowable Deflection)
+'Youngs modulus of concrete,'E_c
+'Youngs modulus of steel,'E_s
+'Moment of inertia for the direction,'I = I_short
+β = 1/12*root(E_c*(I/in^4)/E_s; 4)*ft|m
+'Critical length of deflection calculation,'L_eff,s = min(B_f; 6*β)
+
+'Allowable deflectionm,'Δ_allow = L_eff,s/360|mm
+Heading3$(Centre Lift Condition: Short Direction - Deflection Estimate)
+'Length,'L = L_eff,s/ft
+'Spacing of ribs,'S = S_rs/ft
+H_s';'y_m = 0.5*y_s""ref$(Section F2, As 2870)
+em = (H_s/8m + y_m/36mm)*mm/in
+y_m_in = y_m/in
+d = D_r/in
+'Load on the beam,'P = (1.2*(g_w + b_e*D_e*γ_c) + 1.5*q_w)/lbf/ft
+'Expected deflection,'Δ = ((y_m_in*L)^0.205*S^1.059*P^0.523*em^1.296)/(380*d^1.214)*in|mm
+check$(Δ; Δ_allow)
+#hide
+
+
+
+
+'========================================= LONG DIRECTION FLEXURAL CHECK =========
+#show
+Heading2$(Centre Lift Condition: Strength Demands)
+Heading3$(Centre Lift Condition: Estimated Bending Moment Demand)
+Heading4$(Centre Lift Condition: Long Direction Moments)
+'Length,'L = L_eff,l/ft
+'Spacing of ribs,'S = S_rl/ft
+H_s';'y_m = 0.5*y_s""ref$(Section F2, As 2870)
+em = (H_s/8m + y_m/36mm)*mm/in
+y_m_in = y_m/in
+d = D_r/in
+'Load on the beam,'P = (1.2*(g_w + b_e*D_e*γ_c) + 1.5*q_w)/lbf/ft
+A_0 = (1/727)*(L^0.013*S^0.304*d^0.088*P^0.534*y_m_in^0.193)
+B = if(em < 5; 1; min(1.0; y_m_in^-1/3))
+C = if(em ≤ 5; 0; max(0; (8 - (P - 613)/225)*((4 - y_m_in)/3)))
+'Expected bending moment:'
+tab$""M_star,l = (A_0*(B*em^1.238 + C))*kip*ft/ft|kNm/m
+Heading4$(Centre Lift Condition: Short Direction Moments)
+'Expected bending moment (short):'
+tab$""M_star,s = ((58 + em)/60)*M_star,l
+Heading3$(Estimated Flexural Capacity)
+Heading4$(Long Direction Capacity)
+'Nominal moment capacity,'φM_n,long_total = 0.9*A_st,l*f_y*z_long|kNm
+Heading4$(Short Direction Capacity)
+'Nominal moment capacity,'φM_n,short_total = 0.9*A_st,s*f_y*z_short|kNm
+Heading4$(Flexural Capacity Check)
+'<h5> Long Direction Check </h5>
+'Demand on the foundation,'M_star,l_total = B_f*M_star,l|kNm
+'Capacity in long direction,'φM_n,long_total
+check$(M_star,l_total; φM_n,long_total)
+'<h5> Short Direction Check </h5>
+'Demand on the foundation,'M_star,s_total = L_f*M_star,s|kNm
+'Capacity in long direction,'φM_n,short_total
+check$(M_star,s_total; φM_n,short_total)
+#hide
+
+
+
+
+
+'========================================= LONG DIRECTION SHEAR CHECK =========
+#show
+Heading3$(Centre Lift Condition: Long Direction Shear)
+Heading4$(Centre Lift Condition: Estimated Shear Force Demand)
+'Length,'L = L_eff,l/ft
+'Spacing of ribs,'S = S_rl/ft
+H_s';'y_m = 0.5*y_s""ref$(Section F2, As 2870)
+em = (H_s/8m + y_m/36mm)*mm/in
+y_m_in = y_m/in
+d = D_r/in
+'Load on the beam,'P = (1.2*(g_w + b_e*D_e*γ_c) + 1.5*q_w)/lbf/ft
+#wrap
+'Expected Shear force:'
+tab$""V_star,l = ((1/1940)*(L^0.09*S^0.71*d^0.43*P^0.44*y_m_in^0.16*em^0.93))*kip/ft|kN/m
+V_star,l_total = V_star,l*L_f
+Heading4$(Estimated Shear Capacity)
+'Capacity in long direction,'φV_n,long_total
+check$(V_star,l_total; φV_n,long_total)
+#hide
+
+
+
+
+
+
+
+'========================================= SHORT DIRECTION SHEAR CHECK =========
+#show
+Heading3$(Centre Lift Condition: Short Direction Shear)
+Heading4$(Centre Lift Condition: Estimated Shear Force Demand)
+'Length,'L = L_eff,s/ft
+'Spacing of ribs,'S = S_rs/ft
+H_s';'y_m = 0.5*y_s""ref$(Section F2, As 2870)
+em = (H_s/8m + y_m/36mm)*mm/in
+y_m_in = y_m/in
+d = D_r/in
+'Load on the beam,'P = (1.2*(g_w + b_e*D_e*γ_c) + 1.5*q_w)/lbf/ft
+#wrap
+'Expected Shear force:'
+tab$""V_star,s = ((1/1350)*(L^0.19*S^0.45*d^0.20*P^0.54*y_m_in^0.04*em^0.97))*kip/ft|kN/m
+V_star,s_total = V_star,s*B_f
+Heading4$(Estimated Shear Capacity)
+'Capacity in short direction,'φV_n,short_total = n_rs*φV_c
+check$(V_star,l_total; φV_n,long_total)

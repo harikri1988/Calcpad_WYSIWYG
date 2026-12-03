@@ -1,0 +1,140 @@
+#local
+#include ./AB Style V0.cpd
+#include ./NZS 3603 Timber Beam.cpd
+'Dead load of roof,'g_r = ? {0.5}kPa
+'Imposed load on roof,'q_r = ? {0.25}kPa
+Heading2$(WindLoads)
+'Select wind zone: <select name="WindZone">
+'<option value="0.65;0.42">Low</option>
+'<option value="0.85;0.56">Medium</option>
+'<option value="1.20;0.79">High</option>
+'<option value="1.50;1.01">Very High</option>
+'<option value="1.85;1.23">Extra High</option>
+'</select>
+'<p id="WindZone"> Values:'p_basic,ULS = ? {1.20}kPa','p_basic,SLS = ? {0.79}kPa'</p>
+'EqnWithRef$(External Pressure Coefficient for roof,'C_pe = ? {-0.9}; ConservativeTables5.3(A)and(B)NZS1170.2)
+'EqnWithRef$(Internal Pressure Coefficient for roof,'C_pi = ? {0.7}; ConservativeTables5.(B)NZS1170.2)
+hline$
+'Combination Factors,'K_c,e = ? {0.9}'(external)  and 'K_c,i = ? {0.9}'(internal)'""ref$(Table 5.5)
+'Area reduction factor,'K_a = ? {1.0}ref$(Conservative, Table 5.4)
+'Local pressure factor,'K_l = ? {1.0}ref$(Conservative, Sec. 5.4.4)
+'Porous cladding factor,'K_p = ? {1.0}ref$(Conservative, Sec. 5.4.5)
+#post
+hline$
+'Aerodynamic shape factor:
+tab$""'External:'C_fig,e = C_pe*max(K_a*K_c,e; 0.8)*K_l*K_pref$(Sec. 5.2(a) & 5.4.3)
+tab$""'Internal:'C_fig,i = C_pi*K_c,iref$(Sec. 5.2(a))
+hline$
+'ULS wind pressure,'p_Wu = p_basic,ULS*(C_fig,e - C_fig,i)
+'SLS wind pressure,'p_Ws = p_basic,SLS*(C_fig,e - C_fig,i)
+
+#def BeamTag$ = Beam1
+#hide
+
+
+
+'Span of beam 1,'L_b = ? {4.8}m
+'Unbraced length, 'L_ay = ? {1.5}m
+'======================================== GLOBAL ===============================
+
+
+
+#show
+#global
+#show
+#def DesignTimberBeamNZS3603$(BeamTag$)
+	Heading2$(Beam Properties Geometry)
+	SelectTimberBeam$(Beam_BeamTag$)
+	'Span of beam 1,'L_b
+	'Unbraced length, 'L_ay = ? {600}mm
+	'EqnWithRef$(Allowable shear stress in timber,'f_s = ? {3.8}MPa; Table2.2)
+	E_forDeflection$(E_BeamTag$)
+	DryOrWetTimber$(DryOrWet_BeamTag$)
+	'EqnWithRef$(Strength reduction factor, 'φ_t = 0.8; Sec.2.5)
+	
+	#post
+	'Moment of inertia, 'I_xx = b*d^3/12|cm^4
+	'Section modulus, 'Z_xx = b*d^2/6|cm^3
+	#post
+	'Parallel supporting factor, 'k_4(n_t)
+	#pre
+	'Factor for grid system, 'k_5 = ? {1.0}ref$(Eq(2.5))
+	'Deflection limit = L/'N_overall = ? {300}ref$(Table C.1, NZS 1170.0)
+	'Absolute Maximum Deflection,'δ_max = ? {12}mm
+	#post
+	tab$'Allowable Deflection,'δ_safe = min(δ_max; L_b/N_overall)|mm""ref$(Table C.1, NZS 1170.0)
+	
+	Heading2$(Loading)
+	#show
+	'Tributary width for the beam,'B_s = ? {2.7}m
+	#post
+	'Dead load acting on the beam,'g_beam = B_s*g_r
+	'Imposed load acting on the beam,'q_beam = B_s*q_r
+	'Wind load acting on the beam (ULS),'W_u,beam = p_Wu*B_s|kN/m
+	'Wind load acting on the beam (SLS),'W_s,beam = p_Ws*B_s|kN/m
+	Heading3$(LoadCombinations)
+	#post
+	'ULS Case 1: <strong>1.2G + 1.5Q:</strong>'
+	tab$""tab$w_u,1 = 1.2*g_beam + 1.5*q_beam
+	'ULS Case 2: <strong>0.9G + 1.0Wu:</strong>'
+	tab$""tab$w_u,2 = 0.9*g_beam + 1.0*W_u,beam
+	'SLS Case 1: <strong>1.0G + 0.7Q:</strong>'
+	tab$""tab$w_s,1 = 1.0*g_beam + 0.7*q_beam
+	'SLS Case 2: <strong>0.9G + 1.0Ws:</strong>'
+	tab$""tab$w_s,2 = 0.9*g_beam + 1.0*W_s,beam
+	hline$
+	'Critical ULS UDL on the beam,'w_u,b = maxA(w_u,1; w_u,2)
+	'Critical SLS UDL on the beam,'w_s,b = maxA(w_s,1; w_s,2)
+	hline2$
+	#show
+	LoadDurationFactor$(LoadDuration_BeamTag$)
+	#post
+	Heading3$(Analysis)
+	#post
+	'Design bending moment, 'M_star,b = w_u,b*L_b^2/8
+	'Design shear force, 'V_star,b = w_u,b*L_b/2
+	Heading2$( ULSFlexuralCheck)
+	Heading3$(FlexuralCheck)
+	#post
+	'EqnWithRef$(Load duration factor,'k_1; Table2.4)
+	'EqnWithRef$(Parallel support factor,'k_4t = k_4(n_t); Table2.7)
+	'EqnWithRef$(Grid system factor,'k_5; Eq(2.5))
+	'EqnWithRef$(Slenderness coefficient, 'S_1(b; d; L_ay); Eq.(3.5))
+	'EqnWithRef$(Stability factor,'k_8t = k_8(IsDry; b; d; L_ay); Sec.2.10)
+	'Section modulus, 'Z_xx = b*d^2/6|cm^3
+	'EqnWithRef$(Allowable stress in bending, 'f_b; Table2.2)
+	hline$
+	'EqnWithRef$(Nominal Moment Capacity,'M_n,t = k_1*k_4t*k_5*k_8t*Z_xx*f_b|kN*m;Eq.(3.4))
+	'EqnWithRef$(Strength of element in bending, 'φM_n,t = φ_t*M_n,t; Eq.(3.3))
+	check$(M_star,b; φM_n,t)
+	Heading3$(ShearCheck)
+	#post
+	'EqnWithRef$(Load duration factor,'k_1; Table2.4)
+	'EqnWithRef$(Parallel support factor,'k_4t; Table2.7)
+	'EqnWithRef$(Grid system factor, 'k_5; Eq(2.5))
+	'EqnWithRef$(Allowable stress in shear, 'f_s; Table2.2)
+	'EqnWithRef$(Shear plane area, 'A_s = 2/3*b*d|cm^2;Sec.3.2.3.1)
+	'EqnWithRef$(Nominal shear capacity:'V_n,t = k_1*k_4t*k_5*A_s*f_s; Eq.(3.2))
+	'EqnWithRef$(Strength of element in shear,'φV_n,t = φ_t*V_n,t; Eq.(3.1))
+	hline$
+	check$(V_star,b; φV_n,t)
+	Heading3$(DeflectionCheck)
+	#post
+	'Sevice level UDL on the beam,'w_s,b
+	'Span of beam,'L_b
+	'EqnWithRef$(Modulus of elasticity,'E_d; Sec.2.4.2.3)
+	'Moment of Inertia of section,'I_xx
+	'Deflection of beam,'δ_overall = 5/384*w_s,b*L_b^4/(E_d*I_xx)|mm
+	hline$
+	'Allowable deflection,'δ_safe
+	check$(δ_overall; δ_safe)
+	Heading2$(DesignCheckSummary)
+	#post
+	check$(M_star,b; φM_n,t)
+	check$(V_star,b; φV_n,t)
+	check$(δ_overall; δ_safe)
+#end def
+#local
+Heading1$(DesignofBeam2)
+Heading2$(DesignCheck)
+DesignTimberBeamNZS3603$(TestBeam)

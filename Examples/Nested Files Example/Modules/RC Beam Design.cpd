@@ -1,0 +1,77 @@
+#local
+#include ./AB Style V0.cpd
+#include ./Beam Deflection - V0.cpd
+#include ./RC-Flexure V0.0.cpd
+#include ./RC-Shear V0.0.cpd
+Heading1$(BondBeamCheck)
+Heading2$(BeamalongGridline2)
+Heading3$(Loadsonthebeam)
+'Seismic Coefficients: 'C_p,m = 0.481'(for Masonry wall) and 'C_p,t = 0.544'(for stud wall)
+'EqnWithRef$(Unit weight of masonry wall'g_m = 2.1kPa; TableA2,NZS1170.1)
+'Unit weight of stud wall,'g_t = 0.3kPa
+'Height of masonry wall,'h_w = 2.35m
+'Average height of stud wall,'h_t = 3.922m
+'<hr>
+'UDL on beam, 'w_u = C_p,m*g_m*(h_w/2) + C_p,t*g_t*(h_t/2)
+'Span, 'L = 5.5m
+'Design bending moment,'M_star = w_u*L^2/8
+'Design sher force,'V_star = w_u*L/2
+D_beam = ? {550}mm
+B_b = ? {350}mm
+#global
+Heading3$(Capacity of RC Beam)
+Heading4$(Geometry)
+'Depth of beam,'D_beam
+'Width of beam,'B_b
+'Clear cover to bar,'C_c = ? {40}mm
+'Main Reinforcement bar dia,'d_b,t = ? {12}mm
+'Number of tension bars in beam,'n_t = ? {2}
+'Dia. of sher reinforcement,'d_b,v = ? {6}mm
+'Number of legs of shear reinforcement,'n_v = ? {2}'legs
+'Spacing of shear reinforcement,'S_v = ? {150}mm'c/c
+'Area of steel,'A_st = A_st,RC(d_b,t; n_t)
+'Effective depth,'d_beam = D_beam - C_c - d_b,v - d_b,t/2|mm
+Heading4$(Materials)
+'Grade of reinforcing steel,'f_y = ? {275}MPa
+'Grade of concrete,'f_c = ? {30}MPa
+'Maximum aggregate size,'S_agg = ? {10}mm
+Heading4$(Loads & Analysis Results)
+'ULS load on the beam,'w_u = ? {10}kN/m
+'Span of the beam,'L_b = ? {2.4}m
+'<hr>
+#hide
+
+
+#show
+Heading4$(Flexural Capacity)
+'Axial load,'N_star = ? {0}kN
+#novar
+α_1.RC(f_c)';'β_1.RC(f_c)
+NeutralAxis(B_b; d_b,t; n_t; f_y; f_c; N_star)
+LeverArm(B_b; d_beam; d_b,t; n_t; f_y; f_c; N_star)
+#varsub
+φM_n,beam = φM_n,RC(B_b; D_beam; d_beam; d_b,t; n_t; f_y; f_c; N_star)
+'<hr>
+Heading4$(Shear Capacity)
+'EqnWithRef$(Effective shear area, 'A_cv = B_b*d_beam; Sec9.3.9.3.3)
+'EqnWithRef$(Reinforcement percentage, 'p_w = A_st/(B_b*d_beam)|%;Sec.9.1)
+'EqnWithRef$(<strong>Nominal shear strength provided by concrete for normal density concrete</strong>'; Sec.9.3.9.3.4)
+'EqnWithRef$(Basic shear strength of concrete, 'v_b(f_c); Sec.9.3.9.3.4)
+'EqnWithRef$(Aggregate Size Factor,'k_a(S_agg); Sec.9.3.9.3.4)
+'<strong>''Shear resistance by concrete''</strong>'
+v_c$(d_beam; f_c; S_agg; p_w)
+'Nominal shear strength provided by the concrete for normal density concrete, '
+'EqnWithRef$('V_c = v_c*A_cv|kN;Sec.9.3.9.3.4(Eq.9-5))
+'<strong>''Shear resistance by reinforcement''</strong>'
+'Area of shear reinforcement:'A_v = n_v*π/4*d_b,v^2|mm^2
+V_s$(A_v; S_v; f_y; d_beam)
+'EqnWithRef$(Strength reduction factor for shear,'φ_v = 0.75; Sec.2.3.2.2)
+'EqnWithRef$(Safe shear capacity, 'φV_c = φ_v*(V_c + V_s)|kN;Cl.7.5.3,NZS3101)
+'<hr>
+#hide
+
+
+#show
+Heading4$(Utilisation Ratios)
+check$(M_star; φM_n,beam)
+check$(V_star; φV_c)

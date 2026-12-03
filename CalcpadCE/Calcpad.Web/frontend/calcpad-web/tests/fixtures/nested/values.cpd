@@ -1,0 +1,2 @@
+#include more.cpd
+included_value = nested_value + 1

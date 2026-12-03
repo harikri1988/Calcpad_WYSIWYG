@@ -1,0 +1,20 @@
+{
+  "$schema": "./wysiwyg-fixture.schema.json",
+  "name": "mixed-rich-output",
+  "description": "Curation fixture for the rich-output mapping and sanitization spike. Enable only mapped constructs in Phase 1+.",
+  "source": "title = 'Beam summary'\nL = 2 m\nA = 40 cm^2\nF = 12 kN\nstress = F / A\nstress",
+  "expectedProjection": [
+    { "ordinal": 0, "start": 0, "end": 22, "text": "title = 'Beam summary'" },
+    { "ordinal": 1, "start": 23, "end": 30, "text": "L = 2 m" },
+    { "ordinal": 2, "start": 31, "end": 42, "text": "A = 40 cm^2" },
+    { "ordinal": 3, "start": 43, "end": 52, "text": "F = 12 kN" },
+    { "ordinal": 4, "start": 53, "end": 67, "text": "stress = F / A" },
+    { "ordinal": 5, "start": 68, "end": 74, "text": "stress" }
+  ],
+  "assertions": {
+    "legacyAndAdapterEquivalent": true,
+    "versionEchoRequired": true,
+    "renderedValuesContain": ["kN", "cm", "stress"],
+    "requiresSanitizedHtml": true
+  }
+}

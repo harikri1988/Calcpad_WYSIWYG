@@ -1,0 +1,10 @@
+.dotnet/
+node_modules/
+bin/
+obj/
+dist/
+*.log
+
+dist-package/
+*.zip
+.git-upstream/

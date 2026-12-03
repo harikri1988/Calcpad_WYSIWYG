@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<style>/* CALCPAD_RENDER_CSS */</style>
+<style>
+  body { margin: 0; padding: 24px; color: #172033; background: white; font: 16px/1.5 system-ui, sans-serif; }
+  /* Rendered output is placed directly in <main> so CSS counters see the same sibling structure as a printed worksheet. */
+  [data-row]:hover, [data-row]:focus { box-shadow: -4px 0 0 #9fb6da; outline: none; }
+  :where([data-row]) :where(p, h1, h2, h3, h4), :where(p, h1, h2, h3, h4)[data-row] { margin: 0.3em 0; }
+  :where([data-row]) h1, h1:where([data-row]) { font-size: 1.65em; }
+  :where([data-row]) h2, h2:where([data-row]) { font-size: 1.3em; }
+  :where([data-row]) .eq, .eq:where([data-row]) { font-family: Georgia, serif; }
+  :where([data-row]) :is(img, svg), :is(img, svg):where([data-row]) { max-width: 100%; height: auto; }
+  [data-row] textarea { display: block; box-sizing: border-box; width: 100%; min-height: 2.2em; resize: vertical; font: 14px/1.5 Consolas, monospace; border: 1px solid #477ec4; border-radius: 4px; padding: 5px 7px; color: #172033; }
+  .pending [data-row]:not(.editing) { visibility: hidden; }
+  .empty { color: #999; min-height: 1.5em; }
+  .control-empty { color: #536178; font: 12px system-ui, sans-serif; }
+  .hidden-head, .hidden-foot { color: #8a8f98; background: #f1f2f4; font: 12px system-ui, sans-serif; padding: 2px 8px; cursor: pointer; user-select: none; }
+  .hidden-head { border-radius: 4px 4px 0 0; margin-top: 2px; }
+  .hidden-foot { border-radius: 0 0 4px 4px; margin-bottom: 2px; }
+  .table-tools { color: #8a8f98; font: 12px system-ui, sans-serif; cursor: pointer; width: max-content; }
+  .flash { background: #fff3b0; transition: background 1s; }
+  .editing { position: relative; }
+  .suggest { position: absolute; left: 0; top: 100%; z-index: 10; min-width: 260px; max-width: 480px; background: #fff; border: 1px solid #b7c3d6; box-shadow: 0 4px 12px rgba(0,0,0,.18); font: 13px system-ui, sans-serif; }
+  .suggest-item { display: flex; gap: 12px; justify-content: space-between; padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+  .suggest-item[aria-selected="true"] { background: #dbe8fb; }
+  .suggest-item small { color: #6b7789; overflow: hidden; text-overflow: ellipsis; }
+  [data-table] :is(td, th) { cursor: text; }
+  [data-table] :is(td, th) input { box-sizing: border-box; width: 100%; min-width: 6em; font: 13px Consolas, monospace; border: 1px solid #477ec4; border-radius: 3px; padding: 2px 4px; }
+  .hidden-line { color: #8a8f98; background: #f8f9fa; font: 13px/1.4 Consolas, monospace; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<main id="rows" aria-label="Worksheet lines"></main>
+<script>
+(() => {
+  const container = document.getElementById('rows');
+  let appliedStyles = '';
+  let state = { rows: [], activeIndex: 0, editing: true, pending: false };
+  let editor;
+  const rendered = [];
+  let drawing = false;
+  let nextSession = 0;
+  const send = (type, data = {}) => parent.postMessage({ type, ...data }, '*');
+
+  // Worksheet sheets are appended after the frame's own rules so they can override them, one element per sheet.
+  function applyStyles(sheets) {
+    const key = JSON.stringify(sheets);
+    if (key === appliedStyles) return;
+    appliedStyles = key;
+    document.head.querySelectorAll('style[data-worksheet]').forEach(style => style.remove());
+    for (const sheet of sheets) {
+      const style = document.createElement('style');
+      style.dataset.worksheet = '';
+      style.textContent = sheet;
+      document.head.appendChild(style);
+    }
+  }
+
+  const MAX_HIDDEN_GROUP = 6;
+  const expandedGroups = new Set();
+  const isHidden = row => !row.html.trim() && !row.control && !row.table && row.text.trim() !== '';
+
+  // Consecutive rows that produce no output are shown as short collapsible groups.
+  function hiddenViews() {
+    const views = state.rows.map(() => undefined);
+    for (let i = 0; i < state.rows.length;) {
+      if (!isHidden(state.rows[i])) { i++; continue; }
+      let end = i;
+      while (end + 1 < state.rows.length && end + 1 - i < MAX_HIDDEN_GROUP && isHidden(state.rows[end + 1])) end++;
+      const key = state.rows[i].id;
+      const expanded = expandedGroups.has(key) ||
+        (state.editing && state.activeIndex >= i && state.activeIndex <= end);
+      for (let k = i; k <= end; k++) views[k] = { start: i, end, key, expanded };
+      i = end + 1;
+    }
+    return views;
+  }
+
+  function hiddenNodes(row, index, view, body) {
+    const first = state.rows[view.start];
+    const last = state.rows[view.end];
+    const nodes = [];
+    if (index === view.start) {
+      const head = document.createElement('div');
+      head.className = 'hidden-head';
+      head.dataset.group = view.key;
+      head.setAttribute('role', 'button');
+      head.setAttribute('aria-expanded', String(view.expanded));
+      head.textContent = `${view.expanded ? '\u25be' : '\u25b8'} Hidden: not printed in the final output ` +
+        `(line${view.end > view.start ? `s ${first.lineNumber}\u2013${last.lineNumber}` : ` ${first.lineNumber}`})`;
+      nodes.push(head);
+    }
+    if (view.expanded) nodes.push(body);
+    else if (index !== view.start) {
+      const placeholder = document.createElement('div');
+      placeholder.hidden = true;
+      nodes.push(placeholder);
+    }
+    if (view.expanded && index === view.end) {
+      const foot = document.createElement('div');
+      foot.className = 'hidden-foot';
+      foot.dataset.group = view.key;
+      foot.textContent = '\u25b4 End of hidden lines';
+      nodes.push(foot);
+    }
+    return nodes;
+  }
+
+  function placeSelection() {
+    const end = Math.min(state.caret || 0, editor.value.length);
+    const start = Math.min(state.anchor ?? end, end);
+    editor.setSelectionRange(start, end);
+  }
+
+  function draw() {
+    container.classList.toggle('pending', state.pending);
+    while (rendered.length > state.rows.length) {
+      const removed = rendered.pop();
+      if (removed.nodes.some(node => node.contains(editor))) editor = undefined;
+      removed.nodes.forEach(node => node.remove());
+    }
+    const views = hiddenViews();
+    state.rows.forEach((row, index) => {
+      const entry = rendered[index];
+      const view = views[index];
+      const sig = view ? [view.expanded, view.start, view.end, row.lineNumber, row.text].join('|') : '';
+      const replace = nodes => {
+        if (entry) entry.nodes.forEach(node => node.remove());
+        const previous = index > 0 ? rendered[index - 1].nodes.at(-1) : undefined;
+        let next = previous ? previous.nextSibling : container.firstChild;
+        for (const node of nodes) container.insertBefore(node, next);
+        nodes[0].tabIndex = 0;
+        nodes[0].setAttribute('aria-label', `Line ${row.lineNumber}`);
+        for (const node of nodes) {
+          node.dataset.row = row.id;
+          node.dataset.line = String(row.lineNumber);
+          if (row.table && row.html) node.dataset.table = '';
+        }
+        rendered[index] = { id: row.id, html: row.html, sig, editing: false, nodes };
+        return rendered[index];
+      };
+      const active = state.editing && index === state.activeIndex;
+      if (active) {
+        if (!entry?.editing || !editor || !entry.nodes.some(node => node.contains(editor))) {
+          const element = document.createElement('div');
+          element.className = 'editing';
+          editor = document.createElement('textarea');
+          editor.dataset.session = String(++nextSession);
+          editor.dataset.sequence = '0';
+          editor.setAttribute('aria-label', row.control || row.table ? `Edit block starting at line ${row.lineNumber}` : `Edit line ${row.lineNumber}`);
+          editor.value = row.text;
+          if (row.control || row.table) editor.rows = Math.max(2, row.text.split('\n').length);
+          element.appendChild(editor);
+          replace(view ? hiddenNodes(row, index, view, element) : [element]).editing = true;
+          editor.focus();
+          placeSelection();
+        } else {
+          entry.id = row.id;
+          for (const node of entry.nodes) {
+            node.dataset.row = row.id;
+            node.dataset.line = String(row.lineNumber);
+          }
+          if (editor.value !== row.text && !editor.isComposing) {
+            editor.value = row.text;
+            placeSelection();
+          }
+        }
+      } else if (!entry || entry.editing || entry.id !== row.id || entry.html !== row.html || entry.sig !== sig) {
+        if (entry?.nodes.some(node => node.contains(editor))) editor = undefined;
+        if (view) {
+          const line = document.createElement('div');
+          line.className = 'hidden-line';
+          line.textContent = row.text;
+          replace(hiddenNodes(row, index, view, line));
+          return;
+        }
+        const template = document.createElement('template');
+        template.innerHTML = row.html;
+        let nodes = [...template.content.children];
+        if (row.table && nodes.length) {
+          const tools = document.createElement('div');
+          tools.className = 'table-tools';
+          tools.textContent = '\u270e Edit table code';
+          nodes.unshift(tools);
+        }
+        if (!nodes.length) {
+          const placeholder = document.createElement('div');
+          placeholder.className = row.control ? 'control-empty' : 'empty';
+          placeholder.textContent = row.control ? 'Edit control block' : '\u00a0';
+          nodes = [placeholder];
+        }
+        replace(nodes);
+      }
+    });
+  }
+
+  function toggleGroup(key) {
+    if (expandedGroups.has(key)) expandedGroups.delete(key);
+    else expandedGroups.add(key);
+    drawing = true;
+    draw();
+    drawing = false;
+  }
+
+  let cellEdit;
+
+  function finishCellEdit(save) {
+    const edit = cellEdit;
+    if (!edit) return;
+    cellEdit = undefined;
+    edit.cell.innerHTML = edit.original;
+    if (save && edit.input.value !== edit.inner)
+      send('cell', { line: edit.line, index: edit.index, text: edit.input.value });
+  }
+
+  function startCellEdit(target, rowElement) {
+    const cell = target.closest('td, th');
+    if (!cell || cell.querySelector('input')) return false;
+    const row = state.rows.find(item => item.id === rowElement.dataset.row);
+    const anchor = cell.closest('[data-source-line]');
+    if (!row?.cells || !anchor) return false;
+    const line = Number(anchor.getAttribute('data-source-line'));
+    const index = anchor === cell ? 0 : [...anchor.querySelectorAll('td, th')].indexOf(cell);
+    const inner = row.cells[line]?.[index];
+    if (inner === undefined) return false;
+    if (cellEdit) finishCellEdit(true);
+    const input = document.createElement('input');
+    input.value = inner;
+    input.setAttribute('aria-label', `Edit cell ${index + 1} of line ${line}`);
+    const original = cell.innerHTML;
+    cell.replaceChildren(input);
+    cellEdit = { cell, input, original, inner, line, index };
+    input.focus();
+    input.select();
+    input.addEventListener('blur', () => finishCellEdit(true));
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        finishCellEdit(event.key === 'Enter');
+      }
+    });
+    return true;
+  }
+
+  container.addEventListener('click', event => {
+    const group = event.target.closest('.hidden-head, .hidden-foot');
+    if (group) { toggleGroup(group.dataset.group); return; }
+    if (event.target.closest('.suggest')) return;
+    const row = event.target.closest('[data-row]');
+    if (!row || event.target === editor) return;
+    if (row.dataset.table !== undefined && !row.classList.contains('table-tools') && !row.classList.contains('editing')) {
+      startCellEdit(event.target, row);
+      return;
+    }
+    send('activate', { id: row.dataset.row });
+  });
+  let completions = [];
+  let suggest;
+  let stops;
+  let skipSuggest = false;
+
+  function openSuggest() {
+    if (suggest && !suggest.element.isConnected) suggest = undefined;
+    return suggest;
+  }
+
+  function closeSuggest() {
+    suggest?.element.remove();
+    suggest = undefined;
+  }
+
+  function markSuggest() {
+    [...suggest.element.children].forEach((option, index) => option.setAttribute('aria-selected', String(index === suggest.index)));
+  }
+
+  function acceptSuggest(index) {
+    const { items, from } = suggest;
+    const item = items[index];
+    closeSuggest();
+    insertTemplate(item.insert, from, editor.selectionStart);
+  }
+
+  // Tab stops are remembered as distances from the end of the text, so typing before them keeps them valid.
+  function insertTemplate(insert, from, to) {
+    let text = '';
+    const marks = [];
+    for (const ch of insert) {
+      if (ch === '\u00a7') marks.push(from + text.length);
+      else text += ch;
+    }
+    editor.setRangeText(text, from, to, 'end');
+    const first = marks.length ? marks[0] : from + text.length;
+    editor.setSelectionRange(first, first);
+    stops = { owner: editor, distances: marks.slice(1).map(mark => editor.value.length - mark) };
+    skipSuggest = true;
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    skipSuggest = false;
+    editor.focus();
+  }
+
+  function nextStop() {
+    if (!stops || stops.owner !== editor || !stops.distances.length) return false;
+    const position = editor.value.length - stops.distances.shift();
+    if (position < 0) return false;
+    editor.setSelectionRange(position, position);
+    return true;
+  }
+
+  const defHeader = /^\s*#def\s+[^\s=()]+(?:\([^)]*\))?\s*$/i;
+  const blockOpener = /^\s*#(if|for|while|repeat)\b/i;
+
+  // Typing #if / #for / #while / #repeat / #def and pressing Enter writes the matching closing line.
+  function expandBlock() {
+    if (editor.selectionStart !== editor.selectionEnd) return false;
+    const value = editor.value;
+    const caret = editor.selectionStart;
+    const lineStart = value.lastIndexOf('\n', caret - 1) + 1;
+    const lineEnd = value.indexOf('\n', caret);
+    if (caret !== (lineEnd < 0 ? value.length : lineEnd)) return false;
+    const line = value.slice(lineStart, caret);
+    const kind = blockOpener.exec(line)?.[1].toLowerCase() ?? (defHeader.test(line) ? 'def' : undefined);
+    if (!kind) return false;
+    let balance = 0;
+    for (const text of value.split('\n')) {
+      if (blockOpener.test(text) || defHeader.test(text)) balance++;
+      else if (/^\s*#(?:end\s+(?:if|def)|loop)\b/i.test(text)) balance--;
+    }
+    if (balance <= 0) return false;
+    const indent = /^\s*/.exec(line)[0];
+    const closer = kind === 'if' ? '#end if' : kind === 'def' ? '#end def' : '#loop';
+    editor.setRangeText(`\n${indent}\t\n${indent}${closer}`, caret, caret, 'preserve');
+    const body = caret + 1 + indent.length + 1;
+    editor.setSelectionRange(body, body);
+    skipSuggest = true;
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    skipSuggest = false;
+    return true;
+  }
+
+  function updateSuggest() {
+    closeSuggest();
+    if (!editor || editor.selectionStart !== editor.selectionEnd) return;
+    const caret = editor.selectionStart;
+    const lineBefore = editor.value.slice(0, caret).split('\n').pop();
+    // An odd number of quotes means the caret is inside a text comment.
+    if ((lineBefore.match(/['"]/g) || []).length % 2) return;
+    const token = /[#$]?[\p{L}_][\p{L}\p{N}_]*\$?$/u.exec(lineBefore)?.[0];
+    if (!token || (token.length < 2 && !token.startsWith('#'))) return;
+    const needle = token.toLowerCase();
+    // Typing "root" also offers $Root{...}; the $ prefix is only needed to narrow the list.
+    const bareDollar = needle.length >= 3 && !/^[#$]/.test(needle);
+    const current = state.rows[state.activeIndex]?.lineNumber ?? Infinity;
+    const seen = new Set();
+    const items = completions
+      .filter(item => {
+        const label = item.label.toLowerCase();
+        return (label.startsWith(needle) || (bareDollar && label.startsWith('$') && label.startsWith(needle, 1))) &&
+          item.insert !== token && !(item.line !== undefined && item.line >= current);
+      })
+      .sort((a, b) => Number(!!b.user) - Number(!!a.user) || a.label.length - b.label.length || a.label.localeCompare(b.label))
+      .filter(item => !seen.has(item.insert) && seen.add(item.insert))
+      .slice(0, 10);
+    if (!items.length) return;
+    const element = document.createElement('div');
+    element.className = 'suggest';
+    element.setAttribute('role', 'listbox');
+    element.setAttribute('aria-label', 'Suggestions');
+    items.forEach((item, index) => {
+      const option = document.createElement('div');
+      option.className = 'suggest-item';
+      option.setAttribute('role', 'option');
+      const name = document.createElement('b');
+      name.textContent = item.display || item.insert.replaceAll('\u00a7', '');
+      const detail = document.createElement('small');
+      detail.textContent = item.detail || '';
+      option.append(name, detail);
+      option.addEventListener('mousedown', event => {
+        event.preventDefault();
+        suggest.index = index;
+        acceptSuggest(index);
+      });
+      element.appendChild(option);
+    });
+    editor.parentElement.appendChild(element);
+    suggest = { element, items, index: 0, navigated: false, from: caret - token.length };
+    markSuggest();
+  }
+
+  function sendCommand(name) {
+    closeSuggest();
+    editor.dataset.sequence = String(Number(editor.dataset.sequence) + 1);
+    send('command', { name, id: editor.parentElement.dataset.row, session: editor.dataset.session,
+      sequence: Number(editor.dataset.sequence), text: editor.value,
+      start: editor.selectionStart, end: editor.selectionEnd });
+  }
+
+  container.addEventListener('keydown', event => {
+    if (event.target.tagName === 'INPUT') return;
+    if (event.target === editor && !editor.isComposing) {
+      if (openSuggest()) {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const step = event.key === 'ArrowDown' ? 1 : -1;
+          suggest.index = (suggest.index + step + suggest.items.length) % suggest.items.length;
+          suggest.navigated = true;
+          markSuggest();
+          return;
+        }
+        if (event.key === 'Tab' || (event.key === 'Enter' && suggest.navigated && !event.shiftKey)) {
+          event.preventDefault();
+          acceptSuggest(suggest.index);
+          return;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          closeSuggest();
+          return;
+        }
+      }
+      const key = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (key === 'g' || key === 'b' || key === 'i')) {
+        event.preventDefault();
+        sendCommand({ g: 'greek', b: 'bold', i: 'italic' }[key]);
+        return;
+      }
+      if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && nextStop()) {
+        event.preventDefault();
+        return;
+      }
+      if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        closeSuggest();
+        if (!expandBlock()) send('move', { delta: 1, append: true });
+        return;
+      }
+    }
+    if (event.target.classList?.contains('hidden-head') && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      toggleGroup(event.target.dataset.group);
+      return;
+    }
+    const row = event.target.closest('[data-row]');
+    if (!row) return;
+    if (event.target !== editor && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      send('activate', { id: row.dataset.row });
+    } else if (event.target === editor && event.key === 'Escape') {
+      event.preventDefault();
+      send('commit');
+    } else if (event.target === editor && editor.selectionStart === editor.selectionEnd &&
+      ((event.key === 'ArrowUp' && editor.selectionStart === 0) ||
+       (event.key === 'ArrowDown' && editor.selectionEnd === editor.value.length))) {
+      event.preventDefault();
+      send('move', { delta: event.key === 'ArrowUp' ? -1 : 1 });
+    }
+  });
+  container.addEventListener('input', event => {
+    if (event.target !== editor) return;
+    editor.dataset.sequence = String(Number(editor.dataset.sequence) + 1);
+    send('edit', { id: editor.parentElement.dataset.row, session: editor.dataset.session,
+      sequence: Number(editor.dataset.sequence), text: editor.value,
+      start: editor.selectionStart, end: editor.selectionEnd });
+    if (!skipSuggest) updateSuggest();
+  });
+  container.addEventListener('keyup', event => {
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) closeSuggest();
+  });
+  container.addEventListener('focusout', event => {
+    if (event.target === editor) closeSuggest();
+    if (!drawing && event.target === editor) send('commit');
+  });
+  function reportSelection(event) {
+    if (event.target !== editor || (event.type === 'keyup' && event.key === 'Enter')) return;
+    send('selection', { id: editor.parentElement.dataset.row,
+      start: editor.selectionStart, end: editor.selectionEnd });
+  }
+  container.addEventListener('select', reportSelection, true);
+  container.addEventListener('keyup', reportSelection);
+  container.addEventListener('click', reportSelection);
+  container.addEventListener('compositionstart', event => { if (event.target === editor) editor.isComposing = true; });
+  container.addEventListener('compositionend', event => { if (event.target === editor) editor.isComposing = false; });
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      send('save', { as: event.shiftKey });
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && /^[1-6]$/.test(event.key)) {
+      event.preventDefault();
+      send('heading', { level: Number(event.key) });
+    }
+  });
+  window.addEventListener('message', event => {
+    if (event.source === parent && event.data?.type === 'completions' && Array.isArray(event.data.items)) completions = event.data.items;
+  });
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (event.source !== parent || !data || data.type !== 'scrollTo' || typeof data.id !== 'string') return;
+    const nodes = [...container.querySelectorAll('[data-row]')].filter(node => node.dataset.row === data.id);
+    const headings = nodes.flatMap(node => [...(node.matches('h1,h2,h3,h4,h5') ? [node] : []), ...node.querySelectorAll('h1,h2,h3,h4,h5')]);
+    const target = (Number.isInteger(data.nth) ? headings[data.nth] : undefined) ?? nodes[0];
+    if (!target) return;
+    target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    target.classList.add('flash');
+    setTimeout(() => target.classList.remove('flash'), 1200);
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== parent || !event.data || event.data.type !== 'update') return;
+    if (editor && Number(editor.dataset.sequence) > 0 &&
+      (event.data.ackSession !== editor.dataset.session ||
+       event.data.ackSequence < Number(editor.dataset.sequence))) return;
+    const wasEditing = state.editing;
+    state = event.data;
+    applyStyles(state.css || []);
+    drawing = true;
+    draw();
+    drawing = false;
+    if (wasEditing && !state.editing) rendered[state.activeIndex]?.nodes[0].focus();
+  });
+  send('ready');
+})();
+</script>
+</body>
+</html>

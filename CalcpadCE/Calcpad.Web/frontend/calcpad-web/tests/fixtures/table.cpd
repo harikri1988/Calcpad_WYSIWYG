@@ -1,0 +1,9 @@
+'<table class="bordered">
+'<thead>
+'<tr><th>col 1</th><th>col 2</th></tr>
+'</thead>
+'<tbody>
+'<tr><td>'11'</td><td>'12'</td></tr>
+'<tr><td>'21'</td><td>'22'</td></tr>
+'</tbody>
+'</table>

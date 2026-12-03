@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WYSIWYG Phase 0 fixture",
+  "type": "object",
+  "required": ["name", "source", "expectedProjection", "assertions"],
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "source": { "type": "string" },
+    "expectedProjection": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["ordinal", "start", "end", "text"],
+        "properties": {
+          "ordinal": { "type": "integer", "minimum": 0 },
+          "start": { "type": "integer", "minimum": 0 },
+          "end": { "type": "integer", "minimum": 0 },
+          "text": { "type": "string" }
+        }
+      }
+    },
+    "assertions": {
+      "type": "object",
+      "required": ["legacyAndAdapterEquivalent", "versionEchoRequired"],
+      "properties": {
+        "legacyAndAdapterEquivalent": { "const": true },
+        "versionEchoRequired": { "const": true },
+        "renderedValuesContain": { "type": "array", "items": { "type": "string" } },
+        "requiresSanitizedHtml": { "type": "boolean" }
+      }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+'<style>@media print { body{color:red;}</style>
+'<style>h1{color:rgb(1, 2, 3);} h2{color:rgb(4, 5, 6);}</style>
+'<style>body{counter-reset:h1;} h1{counter-increment:h1; counter-reset:h2;} h2{counter-increment:h2;} h2::before{content:counter(h1) "." counter(h2) " ";}</style>
+'<img src="./nested/diagram.svg" alt="Module image" style="width:60px">

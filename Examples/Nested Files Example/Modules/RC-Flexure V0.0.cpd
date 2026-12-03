@@ -1,0 +1,71 @@
+#local
+#include ./AB Style V0.cpd
+#global
+#hide
+"Flexural Strength of Concrete"
+A_st,RC(BarDia; Number) = Number*π/4*BarDia^2|mm^2
+A_st,RC,spacing(BarDia; Spacing) = π/4*BarDia^2/Spacing|mm^2/m
+α_1.RC(fc) = if(fc ≤ 55MPa; 0.85; max(0.75; 0.85 - 0.004*(fc - 55MPa)/MPa))
+β_1.RC(fc) = if(fc ≤ 30MPa; 0.85; max(0.65; 0.85 - 0.008*(fc - 30MPa)/MPa))
+Ft(BarDia; Number; fy) = fy*A_st,RC(BarDia; Number)
+Ft,spacing(BarDia; Spacing; fy) = fy*A_st,RC,spacing(BarDia; Spacing)
+
+NeutralAxis(b; BarDia; Number; fy; fc; N_c) = (N_c + Ft(BarDia; Number; fy))/(b*α_1.RC(fc)*β_1.RC(fc)*fc)|mm
+NeutralAxis,spacing(BarDia; Spacing; fy; fc; N_c) = (N_c + Ft,spacing(BarDia; Spacing; fy))/(α_1.RC(fc)*β_1.RC(fc)*fc)|mm
+
+LeverArm(b; d; BarDia; Number; fy; fc; N_c) = d - β_1.RC(fc)*NeutralAxis(b; BarDia; Number; fy; fc; N_c)/2|mm
+LeverArm,spacing(d; BarDia; Spacing; fy; fc; N_c) = d - β_1.RC(fc)*NeutralAxis,spacing(BarDia; Spacing; fy; fc; N_c)/2|mm
+
+
+M_n,RC(b; D; d; BarDia; Number; fy; fc; N_c) = Ft(BarDia; Number; fy)*(d - D/2) + N_c*0mm + (b*α_1.RC(fc)*β_1.RC(fc)*fc*NeutralAxis(b; BarDia; Number; fy; fc; N_c) - N_c)*(D/2 - (d - LeverArm(b; d; BarDia; Number; fy; fc; N_c)))|kNm
+
+M_n,RC,spacing(D; d; BarDia; Spacing; fy; fc; N_c) = Ft,spacing(BarDia; Spacing; fy)*(d - D/2) + N_c*0mm + (α_1.RC(fc)*β_1.RC(fc)*fc*NeutralAxis,spacing(BarDia; Spacing; fy; fc; N_c) - N_c)*(D/2 - (d - LeverArm,spacing(d; BarDia; Spacing; fy; fc; N_c)))|kNm/m
+
+φM_n,RC(b; D; d; BarDia; Number; fy; fc; N_c) = 0.85*M_n,RC(b; D; d; BarDia; Number; fy; fc; N_c)
+φM_n,RC,spacing(D; d; BarDia; Spacing; fy; fc; N_c) = 0.85*M_n,RC,spacing(D; d; BarDia; Spacing; fy; fc; N_c)
+
+φM_prob,RC(b; D; d; BarDia; Number; fy; fc; N_c) = M_n,RC(b; D; d; BarDia; Number; fy; fc; N_c)
+φM_prob,RC,spacing(D; d; BarDia; Spacing; fy; fc; N_c) = M_n,RC,spacing(D; d; BarDia; Spacing; fy; fc; N_c)
+
+#def phi_M_n_RC_spacing$(D$; d$; BarDia$; Spacing$; fy$; fc$; N_c$; phi_MnName$)
+	'<strong>Estimating the moment capacity of section:</strong>
+	tab$""'Area of steel,'A_st,RC = π/4*BarDia$^2/Spacing$|mm^2/m
+	tab$""'Force of tension,'F_t,Ast = fy$*A_st,RC
+	hide$
+	α_1,RC = if(fc$ ≤ 55MPa; 0.85; max(0.75; 0.85 - 0.004*(fc$ - 55MPa)/MPa))
+	β_1,RC = if(fc$ ≤ 30MPa; 0.85; max(0.65; 0.85 - 0.008*(fc$ - 30MPa)/MPa))
+	unhide$
+	tab$""α_1,RC""tab$""β_1,RC
+	#post
+	tab$""'Neutral Axis depth,'x_c,RC = (N_c$ + F_t,Ast)/(α_1,RC*β_1,RC*fc$)|mm""Comment$(F_c = N_c+F_t)
+	tab$""'Force of compression,'F_c = x_c,RC*(α_1,RC*β_1,RC*fc$)
+	tab$""'Lever Arms:'z_comp = D$/2 - β_1,RC*x_c,RC/2""Comment$(For Compression)'
+	tab$""tab$""tab$""z_ten = d$ - D$/2""Comment$(For Tension)
+	'<hr>
+	#split
+	'Moment capacity,'M_n = F_t,Ast*z_ten + (F_c - N_c$)*z_comp|kNm/m
+	#wrap
+	'Safe capacitym,'phi_MnName$ = 0.85*M_n|kNm/m
+	'<hr>
+#end def
+
+#show
+#local
+'<h1> Test </h1>
+'<h2> Beam </h2>
+'Depth of beam,'D_beam = ? {12}in|mm
+'Width of beam,'B_b = ? {10}in|mm
+'Reinforcement bar dia,'d_b = ? {3}/8*in|mm
+'Number of bars in beam,'n_t = ? {3}
+'Area of steel,'A_st = A_st,RC(d_b; n_t)
+'Effective depth,'d_beam = D_beam - 1in - d_b - d_b/2|mm
+fy = 300MPa';'fc = ? {30}MPa
+'Axial compression,'N_c = 0kN
+Ft(d_b; n_t; fy)
+NeutralAxis(B_b; d_b; n_t; fy; fc; N_c)
+LeverArm(B_b; d_beam; d_b; n_t; fy; fc; N_c)
+φM_n,beam = φM_n,RC(B_b; D_beam; d_beam; d_b; n_t; fy; fc; N_c)
+'<h2> Slab </h2>
+'Thickness of slab,'t_slab = 200mm
+
+'Moment capacity of slab,'φM_n,slab = φM_n,RC,spacing(t_slab; t_slab - 50mm; 5.3mm; 150mm; fy; fc; 0kN/m)
