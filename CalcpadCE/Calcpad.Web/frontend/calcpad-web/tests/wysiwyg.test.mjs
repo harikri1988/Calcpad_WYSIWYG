@@ -25,6 +25,147 @@ async function mockPicker(page, path) {
   await page.route('**/api/calcpad/local-worksheet/pick', route => route.fulfill({ json: { path, content } }));
 }
 
+test('Full code displays Calcpad syntax colors while preserving editable source', { timeout: 30000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
+    const editor = page.getByRole('textbox', { name: 'Worksheet source' });
+    const source = "#hide\nx = 2m\n'Comment";
+    await editor.fill(source);
+    const highlight = page.locator('.source-highlight');
+    const variable = highlight.locator('.cp-variable', { hasText: 'x' });
+    const comment = highlight.locator('.cp-comment', { hasText: 'Comment' });
+    const directive = highlight.locator('.cp-keyword', { hasText: '#hide' });
+    await variable.waitFor();
+    await comment.waitFor();
+    await directive.waitFor();
+    assert.equal(await variable.evaluate(node => getComputedStyle(node).color), 'rgb(0, 0, 255)');
+    assert.equal(await comment.evaluate(node => getComputedStyle(node).color), 'rgb(0, 128, 0)');
+    assert.equal(await directive.evaluate(node => getComputedStyle(node).color), 'rgb(207, 0, 207)');
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    assert.equal(await variable.evaluate(node => getComputedStyle(node).color), 'rgb(107, 159, 255)');
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    assert.equal(await editor.inputValue(), source);
+
+    await editor.fill("y = 3m\n'Updated");
+    assert.equal(await highlight.textContent(), "y = 3m\n'Updated\n");
+    await highlight.locator('.cp-variable', { hasText: 'y' }).waitFor();
+    assert.equal(await editor.inputValue(), "y = 3m\n'Updated");
+
+    await editor.fill(Array.from({ length: 150 }, (_, i) => `value${i} = ${i}m`).join('\n'));
+    await highlight.locator('.cp-variable', { hasText: 'value149' }).waitFor();
+    await editor.evaluate(element => {
+      element.scrollTop = 1000;
+      element.dispatchEvent(new Event('scroll'));
+    });
+    assert.equal(await highlight.evaluate(element => element.scrollTop), await editor.evaluate(element => element.scrollTop));
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Full code reports highlighting failures without hiding the source and recovers on edit', { timeout: 30000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('**/api/calcpad/highlight', route => route.fulfill({ status: 500, body: 'error' }));
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
+    const editor = page.getByRole('textbox', { name: 'Worksheet source' });
+    await editor.fill('x = 2m');
+    await page.getByText('Syntax highlighting unavailable: server returned 500').waitFor();
+    assert.equal(await page.locator('.source-highlight').textContent(), 'x = 2m\n');
+    await page.unrouteAll({ behavior: 'wait' });
+    await editor.fill('y = 3m');
+    await page.locator('.source-highlight .cp-variable', { hasText: 'y' }).waitFor();
+    assert.equal(await page.getByText('Syntax highlighting unavailable:', { exact: false }).count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('renders calculated HTML controls and preserves their multiline source', { timeout: 60000 }, async () => {
+  const source = [
+    `'<p>Select an option: <select name="target1">`,
+    `'<option value="11;12">x1; y1</option>`,
+    `'<option value="21;22">x2; y2</option>`,
+    `'<option value="31;32">x3; y3</option>`,
+    `'</select></p>`,
+    `'<p id="target1"> Values:'x = ?{21}','y = ?{22}'</p>`,
+    '',
+    `'<p>Select:`,
+    `'<input name="target2" type="radio" id="opt1" value="1"/>`,
+    `'<label for="opt1">option 1</label>`,
+    `'<input name="target2" type="radio" id="opt2" value="2"/>`,
+    `'<label for="opt2">option 2</label>`,
+    `'<p id="target2">Value -'opt = ?{2}'</p>`,
+    '',
+    `'<p><input name="target3" type="checkbox" id="chk1" value="3"/>`,
+    `'<label for="chk1">Checkbox 1</label></p>`,
+    `'<p id="target3">Value -'chk = ?{3}'</p>`,
+    `'<p><input data-target="target3" type="checkbox" id="unchecked" value="4"/> Unchecked</p>`,
+    `'<p><input type="checkbox" id="standalone" checked/> Standalone</p>`,
+    `'<select data-target="target1">`,
+    `'<option value="21;22">Second</option>`,
+    `'<option value="31;32">Third</option>`,
+    `'</select>`,
+    `'<img src=x onerror="parent.wysiwygInjected=1">`,
+  ].join('\n');
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
+    await page.getByRole('textbox', { name: 'Worksheet source' }).fill(source);
+    await page.getByRole('textbox', { name: 'Worksheet source' }).blur();
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('focused-rendered');
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    const select = frame.locator('select[name="target1"]');
+    await select.waitFor();
+    assert.equal(await select.inputValue(), '21;22');
+    assert.equal(await select.locator('option').count(), 3);
+    assert.equal(await select.isDisabled(), true);
+    assert.equal(await frame.locator('#opt1').isChecked(), false);
+    assert.equal(await frame.locator('#opt2').isChecked(), true);
+    assert.equal(await frame.locator('#chk1').isChecked(), true);
+    assert.equal(await frame.locator('#unchecked').isChecked(), false);
+    assert.equal(await frame.locator('#standalone').isChecked(), true);
+    assert.equal(await frame.locator('select[data-target="target1"]').inputValue(), '21;22');
+    assert.equal(await frame.locator('#opt2').isDisabled(), true);
+    assert.equal(await frame.locator('#chk1').isDisabled(), true);
+    assert.equal(await frame.locator('label[for="opt2"]').innerText(), 'option 2');
+    assert.equal(await frame.locator('[onerror], img[src="x"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.wysiwygInjected), undefined);
+    await frame.getByText('Select an option:').click();
+    const editor = frame.getByRole('textbox', { name: 'Edit block starting at line 1' });
+    assert.equal(await editor.inputValue(), source.split('\n').slice(0, 5).join('\n'));
+    await editor.press('Escape');
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('report');
+    const report = page.frameLocator('iframe[title="Worksheet report"]');
+    await report.locator('select[name="target1"]').waitFor();
+    assert.equal(await report.locator('select[name="target1"]').inputValue(), '21;22');
+    assert.equal(await report.locator('#opt2').isChecked(), true);
+    assert.equal(await report.locator('#chk1').isChecked(), true);
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
+    const sourceEditor = page.getByRole('textbox', { name: 'Worksheet source' });
+    await sourceEditor.fill(source.replace('?{21}', '?{31}').replace('?{22}', '?{32}').replace('?{2}', '?{1}').replace('?{3}', '?{0}'));
+    await sourceEditor.blur();
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('focused-rendered');
+    await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
+    await select.waitFor();
+    await frame.locator('select[name="target1"] option[value="31;32"][selected]').waitFor({ state: 'attached' });
+    assert.equal(await select.inputValue(), '31;32');
+    assert.equal(await frame.locator('#opt1').isChecked(), true);
+    assert.equal(await frame.locator('#opt2').isChecked(), false);
+    assert.equal(await frame.locator('#chk1').isChecked(), false);
+    assert.equal(await frame.locator('select[data-target="target1"]').inputValue(), '31;32');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('opens, edits, recalculates and toggles the sample worksheet', { timeout: 60000 }, async () => {
   assert.ok(baseUrl, 'Set WYSIWYG_BASE_URL to the running local web editor URL.');
   const original = await readFile(samplePath, 'utf8');
@@ -416,6 +557,64 @@ test('switches modes with source line numbers and print-specific visibility', { 
     await page.reload();
     assert.equal(await mode.inputValue(), 'report');
     await report.getByText('Open a .cpd file to begin.', { exact: false }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('renders fractions and radicals consistently in the report and PDF', { timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    const mode = page.getByRole('combobox', { name: 'Display mode' });
+    await mode.selectOption('source-all');
+    await page.getByRole('textbox', { name: 'Worksheet source' }).fill(
+      "'<style>.eq var{color:rgb(12, 34, 56)}</style>\nx = 3\ny = 5\n#hide\nsecret = 7\n#show\nz = sqrt(x^2+y^2)/(1.5*x)",
+    );
+    await mode.selectOption('focused-rendered');
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    await escapeEditor(frame, frame.getByRole('textbox', { name: 'Edit line 7' }));
+    await frame.locator('.dvl').first().waitFor({ state: 'attached' });
+    const styles = async view => ({
+      fraction: await view.locator('.dvc').first().evaluate(el => getComputedStyle(el).display),
+      bar: await view.locator('.dvl').first().evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.display, style.borderBottomStyle, style.borderBottomWidth];
+      }),
+      radical: await view.locator('.o0').first().evaluate(el => getComputedStyle(el).borderTopStyle),
+      variable: await view.locator('.eq var').first().evaluate(el => getComputedStyle(el).color),
+    });
+    const expected = await styles(frame);
+    assert.equal(expected.fraction, 'inline-block');
+    assert.deepEqual(expected.bar.slice(0, 2), ['block', 'solid']);
+    assert.equal(expected.radical, 'solid');
+    assert.equal(expected.variable, 'rgb(12, 34, 56)');
+
+    await mode.selectOption('report');
+    const report = page.frameLocator('iframe[title="Worksheet report"]');
+    await report.locator('.dvl').first().waitFor({ state: 'attached' });
+    assert.deepEqual(await styles(report), expected);
+    assert.equal(await report.getByText('secret', { exact: false }).count(), 0);
+
+    const pdfResponse = page.waitForResponse(response => response.url().endsWith('/api/calcpad/pdf'));
+    await page.getByRole('checkbox', { name: 'Page view' }).check();
+    const response = await pdfResponse;
+    assert.equal(response.status(), 200);
+    assert.match(response.request().postDataJSON().html, /\.dvl\s*\{/);
+    const loading = getDocument({ data: new Uint8Array(await response.body()), useSystemFonts: true });
+    try {
+      const pdf = await loading.promise;
+      const items = (await (await pdf.getPage(1)).getTextContent()).items;
+      const numerator = items.find(item => item.str?.includes('+ 5'));
+      const denominator = items.find(item => item.str?.includes('1.5') && item.str.includes('3'));
+      assert.ok(numerator && denominator, 'fraction numerator and denominator are present in PDF');
+      assert.ok(numerator.transform[5] > denominator.transform[5], 'PDF numerator is above denominator');
+      assert.doesNotMatch(items.map(item => item.str || '').join(' '), /secret/);
+    } finally {
+      await loading.destroy();
+    }
+    await report.locator('.cpd-pdf-page canvas').first().waitFor();
   } finally {
     await browser.close();
   }
