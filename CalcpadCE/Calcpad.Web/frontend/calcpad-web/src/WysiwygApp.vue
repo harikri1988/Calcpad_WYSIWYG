@@ -69,6 +69,7 @@
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-else-if="state.evaluating" class="status" role="status">{{ awaitingCommit ? 'Editing; calculation paused' : 'Calculating…' }}</p>
     <p v-else class="status" role="status">Ready</p>
+    <p v-if="showCode && highlightError" class="error" role="alert">{{ highlightError }}</p>
     <div class="body">
       <aside v-if="leftOpen" class="side" aria-label="Document pane">
         <div class="pane-head">
@@ -100,18 +101,21 @@
       <button v-else type="button" class="rail" title="Expand left pane" aria-label="Expand left pane" @click="togglePane('left')">Outline · Variables</button>
       <div v-show="showCode" class="source-view">
         <div ref="sourceGutter" class="source-gutter" aria-hidden="true"><div>{{ sourceLineNumbers }}</div></div>
-        <textarea
-          ref="sourceEditor"
-          class="source-editor"
-          aria-label="Worksheet source"
-          spellcheck="false"
-          wrap="off"
-          :value="textareaText(state.source)"
-          @input="editAll"
-          @scroll="syncSourceScroll"
-          @select="rememberSelection"
-          @blur="commitAll"
-        ></textarea>
+        <div class="source-editor-stack">
+          <pre ref="sourceHighlight" class="source-highlight" aria-hidden="true" v-html="highlightedSource"></pre>
+          <textarea
+            ref="sourceEditor"
+            class="source-editor"
+            aria-label="Worksheet source"
+            spellcheck="false"
+            wrap="off"
+            :value="textareaText(state.source)"
+            @input="editAll"
+            @scroll="syncSourceScroll"
+            @select="rememberSelection"
+            @blur="commitAll"
+          ></textarea>
+        </div>
       </div>
       <iframe
         v-show="displayMode === 'focused-rendered' || displayMode === 'default'"
@@ -138,6 +142,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import DOMPurify from 'dompurify';
+import { prepareWorksheetControls } from './worksheet-controls';
 import FileBrowser from './FileBrowser.vue';
 import ToolIcon from './ToolIcon.vue';
 import { autoContentsOptions, estimateTocPages, populateWorksheetToc, worksheetTocOptions } from './worksheet-toc';
@@ -151,13 +156,16 @@ import { cellSources, tableBlocks } from '@wysiwyg/table-blocks';
 import { runTextCommand, type TextCommand } from '@wysiwyg/text-commands';
 import { relativePath, snippetCompletions, STOP, type CompletionItem, type SnippetInfo } from '@wysiwyg/completions';
 import { PresentationController } from '@wysiwyg/presentation';
-import { applyTextareaEdit, matchLineEndings, sourceOffset, textareaOffset, textareaText } from '@wysiwyg/source-textarea';
+import { applyTextareaEdit, highlightSourceHtml, matchLineEndings, sourceOffset, textareaOffset, textareaText, type HighlightToken } from '@wysiwyg/source-textarea';
 import { WorksheetController, type WorksheetState } from '@wysiwyg/worksheet';
 import type { DisplayMode, EvaluationClient, RenderBlock } from '@wysiwyg/protocol';
 
 const frame = ref<HTMLIFrameElement>();
 const sourceEditor = ref<HTMLTextAreaElement>();
 const sourceGutter = ref<HTMLElement>();
+const sourceHighlight = ref<HTMLElement>();
+const highlightedSource = ref('');
+const highlightError = ref('');
 const error = ref('');
 const opening = ref(false);
 const filename = ref('Untitled.cpd');
@@ -243,10 +251,11 @@ const client: EvaluationClient = {
         WHOLE_DOCUMENT: true,
         USE_PROFILES: { html: true, svg: true, svgFilters: true },
         ADD_TAGS: ['a1', 'a2', 'a3', 'a4'],
-        FORBID_TAGS: ['script', 'link', 'iframe', 'form', 'input', 'button', 'object', 'embed', 'foreignObject'],
+        FORBID_TAGS: ['script', 'link', 'iframe', 'form', 'button', 'object', 'embed', 'foreignObject'],
         FORBID_ATTR: ['srcset', 'action', 'formaction'],
       });
       const document = new DOMParser().parseFromString(clean, 'text/html');
+      prepareWorksheetControls(document);
       populateWorksheetToc(document, tocOptions ?? (autoContents.value ? autoContentsOptions : undefined));
       if (autoContents.value) await estimateTocPages(document);
       const blocks: RenderBlock[] = [];
@@ -261,6 +270,35 @@ const client: EvaluationClient = {
           const line = Number.isInteger(number) ? lines[number - 1] : undefined;
           if (!line) return;
           const tableEnd = tables.get(number) ?? number;
+          if (element.matches('select') || (element.matches('p') && element.querySelector('select, input'))) {
+            const anchors = [...element.querySelectorAll('[data-source-line]')]
+              .map(child => Number(child.getAttribute('data-source-line')));
+            if (anchors.every(childLine => Number.isInteger(childLine) && childLine >= number && childLine <= lines.length)) {
+              let end = Math.max(number, ...anchors);
+              const open: string[] = [];
+              const tags = /<(\/?)(p|select)\b[^>]*>/gi;
+              for (const match of lines.slice(number - 1, end).map(item => item.text).join('\n').matchAll(tags)) {
+                const tag = match[2].toLowerCase();
+                if (!match[1]) open.push(tag);
+                else if (open.at(-1) === tag) open.pop();
+              }
+              while (end < lines.length && /^\s*'\s*(?:<\/(?:p|select)\s*>\s*)+$/i.test(lines[end].text)) {
+                const pending = [...open];
+                for (const match of lines[end].text.matchAll(tags)) {
+                  if (pending.at(-1) !== match[2].toLowerCase()) break;
+                  pending.pop();
+                }
+                const count = [...lines[end].text.matchAll(tags)].length;
+                if (open.length - pending.length !== count) break;
+                open.splice(0, open.length, ...pending);
+                end++;
+              }
+              owner = line.id;
+              blocks.push({ lineId: owner, html: element.outerHTML, status: 'ok',
+                sourceSpan: { start: line.start, end: lines[end - 1].end } });
+              return;
+            }
+          }
           // An unclosed tag in an included module can swallow the rest of the worksheet.
           if ([...element.querySelectorAll('[data-source-line]')].some(child => {
             const childLine = Number(child.getAttribute('data-source-line'));
@@ -343,6 +381,15 @@ function frameRows() {
   const current = state.value;
   const blocks = current.result?.blocks ?? lastBlocks;
   const ranges = controlBlocks(current.lines);
+  const htmlRanges = new Set<number>();
+  for (const block of blocks) {
+    if (!block.sourceSpan) continue;
+    const start = current.lines.findIndex(line => line.id === block.lineId);
+    const end = current.lines.findIndex(line => line.end === block.sourceSpan!.end);
+    if (start < 0 || end <= start || ranges.some(range => range.start <= end && range.end >= start)) continue;
+    ranges.push({ start, end });
+    htmlRanges.add(start);
+  }
   const tables = new Set<number>();
   for (const table of tableBlocks(current.lines)) {
     if (ranges.some(range => range.start <= table.end && range.end >= table.start)) continue;
@@ -394,7 +441,7 @@ function frameRows() {
   current.lines.forEach((line, index) => {
     const rowIndex = rowByLine.get(line.id);
     const row = rowIndex === undefined ? undefined : rows[rowIndex];
-    if (row?.control && row.html.trim() && line.text.trim() && !outputLines.has(line.id))
+    if (row?.control && !htmlRanges.has(row.lineNumber - 1) && row.html.trim() && line.text.trim() && !outputLines.has(line.id))
       (row.hiddenLines ??= []).push({ number: index + 1, text: line.text });
   });
   return rows;
@@ -803,7 +850,12 @@ function commitAll() {
 }
 
 function syncSourceScroll() {
-  if (sourceGutter.value && sourceEditor.value) sourceGutter.value.scrollTop = sourceEditor.value.scrollTop;
+  if (!sourceEditor.value) return;
+  if (sourceGutter.value) sourceGutter.value.scrollTop = sourceEditor.value.scrollTop;
+  if (sourceHighlight.value) {
+    sourceHighlight.value.scrollTop = sourceEditor.value.scrollTop;
+    sourceHighlight.value.scrollLeft = sourceEditor.value.scrollLeft;
+  }
 }
 
 async function changeDisplayMode(event: Event) {
@@ -883,10 +935,14 @@ async function renderReport(source: string, sourceFilePath: string | undefined, 
     WHOLE_DOCUMENT: true,
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
     ADD_TAGS: ['a1', 'a2', 'a3', 'a4'],
-    FORBID_TAGS: ['script', 'link', 'meta', 'base', 'iframe', 'form', 'input', 'button', 'object', 'embed', 'foreignObject'],
+    FORBID_TAGS: ['script', 'link', 'meta', 'base', 'iframe', 'form', 'button', 'object', 'embed', 'foreignObject'],
     FORBID_ATTR: ['srcset', 'action', 'formaction'],
   });
   const document = new DOMParser().parseFromString(clean, 'text/html');
+  const baseStyles = document.createElement('style');
+  baseStyles.textContent = templateCss;
+  document.head.prepend(baseStyles);
+  prepareWorksheetControls(document);
   populateWorksheetToc(document, tocOptions ?? (autoContents.value ? autoContentsOptions : undefined));
   const tables = document.createElement('style');
   tables.textContent = 'table{border-collapse:collapse}table.header{border-collapse:collapse;border-spacing:0}';
@@ -1153,6 +1209,41 @@ watch(autoContents, enabled => {
   worksheet.evaluate();
   if (displayMode.value === 'report') void updateReport();
 });
+
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+let highlightAbort: AbortController | undefined;
+
+async function refreshSourceHighlight(source: string, path: string | undefined, controller: AbortController) {
+  try {
+    const base = import.meta.env.VITE_SERVER_URL || window.location.origin;
+    const response = await fetch(`${base}/api/calcpad/highlight`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: source, includeText: false, sourceFilePath: path }),
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`server returned ${response.status}`);
+    const payload = await response.json() as { tokens?: HighlightToken[] };
+    if (!Array.isArray(payload.tokens)) throw new Error('invalid response');
+    if (!controller.signal.aborted) highlightedSource.value = highlightSourceHtml(source, payload.tokens);
+  } catch (err) {
+    if (!controller.signal.aborted)
+      highlightError.value = `Syntax highlighting unavailable: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+watch([() => state.value.source, currentFile, showCode], ([source, path, visible]) => {
+  if (highlightTimer !== undefined) clearTimeout(highlightTimer);
+  highlightAbort?.abort();
+  highlightedSource.value = highlightSourceHtml(source, []);
+  highlightError.value = '';
+  if (visible && source.trim()) {
+    const controller = new AbortController();
+    highlightAbort = controller;
+    highlightTimer = setTimeout(() => void refreshSourceHighlight(source, path, controller), 120);
+  }
+}, { immediate: true });
+watch(highlightedSource, () => { void nextTick(syncSourceScroll); });
 watch([() => state.value.source, currentFile], ([source, path]) => {
   if (displayMode.value === 'report' && (source !== reportSource || path !== reportPath)) void updateReport();
 });
@@ -1162,6 +1253,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('message', message);
   window.removeEventListener('keydown', headingShortcut);
   variablesAbort?.abort();
+  highlightAbort?.abort();
+  if (highlightTimer !== undefined) clearTimeout(highlightTimer);
   window.removeEventListener('beforeunload', confirmUnload);
   unsubscribe();
   editor.dispose();
@@ -1214,5 +1307,58 @@ iframe, .source-view, .report-placeholder { flex: 1; min-width: 0; min-height: 0
 .side .empty { margin: 0; padding: 2px 10px 8px; color: #7a869a; }
 .source-view { display: flex; overflow: hidden; }
 .source-gutter { flex: none; overflow: hidden; padding: 24px 8px; text-align: right; white-space: pre; color: #788493; background: #f1f3f6; font: 14px/1.55 Consolas, monospace; }
-.source-editor { flex: 1; min-width: 0; min-height: 0; box-sizing: border-box; border: 0; padding: 24px 12px; resize: none; font: 14px/1.55 Consolas, monospace; }
+.source-editor-stack { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #fff; }
+.source-highlight,
+.source-editor { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; margin: 0; border: 0; padding: 24px 12px; font: 14px/1.55 Consolas, monospace; tab-size: 4; white-space: pre; overflow: auto; }
+.source-highlight { z-index: 0; pointer-events: none; color: #000; }
+.source-editor { z-index: 1; resize: none; color: transparent; caret-color: #172033; background: transparent; -webkit-text-fill-color: transparent; }
+.source-editor::selection { color: transparent; -webkit-text-fill-color: transparent; background: rgba(38, 79, 120, 0.35); }
+
+.source-highlight :deep(.cp-const) { color: #000; }
+.source-highlight :deep(.cp-operator), .source-highlight :deep(.cp-line-continuation), .source-highlight :deep(.cp-javascript) { color: #947016; }
+.source-highlight :deep(.cp-bracket) { color: #e01281; }
+.source-highlight :deep(.cp-variable) { color: #0000ff; }
+.source-highlight :deep(.cp-local-variable) { color: #4169e1; font-weight: bold; }
+.source-highlight :deep(.cp-function) { color: #000; font-weight: bold; }
+.source-highlight :deep(.cp-macro) { color: #8b008b; }
+.source-highlight :deep(.cp-macro-parameter) { color: #b01fb0; font-style: italic; }
+.source-highlight :deep(.cp-units) { color: #007fa8; }
+.source-highlight :deep(.cp-setting), .source-highlight :deep(.cp-settings-json) { color: #0070c1; }
+.source-highlight :deep(.cp-keyword), .source-highlight :deep(.cp-control-block), .source-highlight :deep(.cp-end-keyword), .source-highlight :deep(.cp-command), .source-highlight :deep(.cp-data-keyword) { color: #cf00cf; }
+.source-highlight :deep(.cp-include), .source-highlight :deep(.cp-file-path) { color: #6a00d6; }
+.source-highlight :deep(.cp-comment), .source-highlight :deep(.cp-html-content) { color: #008000; }
+.source-highlight :deep(.cp-html-comment) { color: #5f6b7a; font-style: italic; }
+.source-highlight :deep(.cp-tag) { color: #9932cc; }
+.source-highlight :deep(.cp-css) { color: #0000ff; }
+.source-highlight :deep(.cp-svg) { color: #008383; }
+.source-highlight :deep(.cp-input) { color: #ec0000; }
+.source-highlight :deep(.cp-format) { color: #61686f; }
+.source-highlight :deep(.cp-heading) { font-weight: bold; }
+
+</style>
+
+<style>
+html[data-theme="dark"] .source-view .source-editor-stack { background: #1e1e1e; }
+html[data-theme="dark"] .source-view .source-gutter { background: #252526; color: #858585; }
+html[data-theme="dark"] .source-view .source-highlight { color: #d4d4d4; }
+html[data-theme="dark"] .source-view .source-editor { caret-color: #d4d4d4; }
+html[data-theme="dark"] .source-view .source-highlight .cp-const { color: #d4d4d4; }
+html[data-theme="dark"] .source-view .source-highlight :is(.cp-operator, .cp-line-continuation, .cp-javascript) { color: #ecc860; }
+html[data-theme="dark"] .source-view .source-highlight .cp-bracket { color: #ff69b4; }
+html[data-theme="dark"] .source-view .source-highlight .cp-variable { color: #6b9fff; }
+html[data-theme="dark"] .source-view .source-highlight .cp-local-variable { color: #8bb4ff; }
+html[data-theme="dark"] .source-view .source-highlight .cp-function { color: #d4d4d4; }
+html[data-theme="dark"] .source-view .source-highlight .cp-macro { color: #d355d3; }
+html[data-theme="dark"] .source-view .source-highlight .cp-macro-parameter { color: #e07be0; }
+html[data-theme="dark"] .source-view .source-highlight .cp-units { color: #00ced1; }
+html[data-theme="dark"] .source-view .source-highlight :is(.cp-setting, .cp-settings-json) { color: #4fc1ff; }
+html[data-theme="dark"] .source-view .source-highlight :is(.cp-keyword, .cp-control-block, .cp-end-keyword, .cp-command, .cp-data-keyword) { color: #ff80ff; }
+html[data-theme="dark"] .source-view .source-highlight :is(.cp-include, .cp-file-path) { color: #a57adb; }
+html[data-theme="dark"] .source-view .source-highlight :is(.cp-comment, .cp-html-content) { color: #57a64a; }
+html[data-theme="dark"] .source-view .source-highlight .cp-html-comment { color: #a0a0a0; }
+html[data-theme="dark"] .source-view .source-highlight .cp-tag { color: #cc66ff; }
+html[data-theme="dark"] .source-view .source-highlight .cp-css { color: #6b9fff; }
+html[data-theme="dark"] .source-view .source-highlight .cp-svg { color: #00ced1; }
+html[data-theme="dark"] .source-view .source-highlight .cp-input { color: #ff5555; }
+html[data-theme="dark"] .source-view .source-highlight .cp-format { color: #a9a9a9; }
 </style>

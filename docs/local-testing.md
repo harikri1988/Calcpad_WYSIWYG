@@ -43,11 +43,14 @@ after recalculation. Use **Display mode** to choose **Default** (the initial
 default, with adjacent hidden lines in expandable groups), **Working** (hidden lines in gray),
 **Full code** (the complete editable source), or **Report** (print output
 without hidden lines). Rendered views and Full code show
-source line numbers. Control-flow and table blocks are edited together, and
+source line numbers. Full code uses Calcpad syntax colors; if highlighting
+fails, the source remains editable and an error is displayed. Control-flow and table blocks are edited together, and
 their Working-view number identifies the start of the block.
 Previously saved display choices are retained. Explicit worksheet page breaks
 are marked in the editable rendered views. In Report, enable **Page view** to
 see the actual PDF pagination; this requires a local Chromium-family browser.
+Report and PDF output use the same base equation formatting as the rendered
+editor, while retaining worksheet-specific styles and print visibility rules.
 **Equation style** defaults to **Worksheet**, preserving custom worksheet
 styles. Choose **Classic Calcpad** to use the classic variable, unit and math
 formatting in rendered views, Report, Page view and exported PDFs. This
@@ -76,7 +79,9 @@ External images and worksheet scripts are blocked. Local images are embedded in
 the preview; large images can increase memory use and slow down rendering.
 Script-driven interactive macros are therefore unavailable. The supported
 `toc.js` / `makeList` table-of-contents pattern is generated safely from
-worksheet headings without executing worksheet scripts. **Auto contents**
+worksheet headings without executing worksheet scripts. HTML dropdowns, radio
+buttons and checkboxes show their calculated target values as read-only controls;
+edit the worksheet source to change those values. **Auto contents**
 adds a titled contents page with estimated page numbers for headings up to
 level 3 when no worksheet TOC is present; estimates may differ slightly from
 the final PDF pagination.
