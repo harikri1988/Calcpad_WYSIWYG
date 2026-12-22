@@ -1,0 +1,149 @@
+#local
+#include ./toc_1.cpd
+#include ./AB Style V0.cpd
+#include ./Beam Deflection - V0.cpd
+#hide
+#include ./NZ_Steel_Sections.cpd
+#include ./NZS 1170.5 Seismic Loads from GPS - V0.cpd
+#global
+#hide
+rad(AngleInDeg) = AngleInDeg*π/180deg
+#def TblExpNoRef$(Description$; Expression$)
+	'<tr><td>Description$
+	'</td><td>'Expression$'</td></tr>
+#end def
+#show
+#def BearingCapacityFactors_B1_VM4$(B_eff$; L_eff$; D_f$; d_water$; Gamma_soil$; s_u$; fi$; fi_eff$; c$; C_eff$; FrontSlope$; H$; H_uf$; V_uf$; LevelOfDetail$)
+	Heading4$(Parameters for Bearing Capacity)
+	'<table class="ABStyleNoBorder">
+	'<tbody>
+	TblExpNoRef$(Footing Effective width; B_eff$)
+	TblExpNoRef$(Footing Effective Length; L_eff$)
+	TblExpNoRef$(Effective foundation area; A_eff = B_eff$*L_eff$)
+	TblExpNoRef$(Depth to the underside of the Footing; D_f$)
+	TblExpNoRef$(Slope of soil below horizontal near footing; ω=FrontSlope$)
+	TblExpNoRef$(Angle of shearing resistance; φ=fi$)
+	TblExpNoRef$(Effective Stress Angle of Shearing Resistance; φ_eff = fi_eff$)
+	TblExpNoRef$(Cohesion;c$)
+	TblExpNoRef$(Undrained shear strength; s_u$)
+	TblExpNoRef$(Effective Stress Cohesion; C_eff$)
+	TblExpNoRef$(Soil Unit weight; γ=Gamma_soil$)
+	TblExpNoRef$(Effective unit weight of founding soil; Γ=if(d_water$ >2*B_eff$;γ;γ-10kN/m^3))
+	TblExpNoRef$(Vertical Total Stress in Ground Adjacent to the foundation at founding depth; q=Gamma_soil$*D_f$)
+	TblExpNoRef$(Design horizontal load; H$)
+	TblExpNoRef$(Unfactored horizontal foundation load; H_uf$)
+	'</tbody>
+	'</table>
+	hline$
+	#if LevelOfDetail$ < 2
+		'<!--
+	#end if
+	'<strong>Bearing capacity factors</strong>'""ref$(Vesic 1973,1975)
+	N_q = (e^(π*tan(φ)))*(tan(45deg + φ/2))^2
+	#if φ > 0deg
+		N_c = (N_q - 1)*cot(φ)
+	#else
+		N_c = π + 2
+	#end if
+	N_γ = 2*(N_q - 1)*tan(φ)
+	'<strong>Shape factors</strong>'""ref$(Vesic, 1975)
+	λ_cs = 1 + (B_eff$/L_eff$)*(N_q/N_c)
+	λ_qs = 1 + (B_eff$/L_eff$)*tan(φ)
+	λ_γs = 1 - 0.4*(B_eff$/L_eff$)
+	'<strong>Depth factors</strong>'""ref$(Vesic 1973,1975)
+	k = if(D_f$/B_eff$ ≤ 1; D_f$/B_eff$; rad(atan(D_f$/B_eff$)))
+	#if φ ≡ 0deg
+		λ_qd = 1 + 2*tan(φ)*((1 - sin(φ))^2)*k
+		λ_cd = 1 + 0.4*k
+	#else
+		λ_qd = 1 + 2*tan(φ)*(1 - sin(φ))^2*k
+		λ_cd = λ_qd - (1 - λ_qd)/(N_q*tan(φ))
+	#end if
+	λ_γd = 1
+	'<strong>Load inclination factors (Loading parallel to B)</strong>'""ref$(Vesic 1973,1975)
+	#if φ ≡ 0deg
+		λ_ci = 0.5*(1 + sqrt(1 - (H$)/(A_eff*s_u$)))
+		λ_qi = 1""tab$""λ_γi = 1
+	#else
+		λ_qi = (1 - (0.7*H_uf$)/(V_uf$ + A_eff*C_eff$*cot(φ_eff)))^3
+		λ_γi = (1 - (H_uf$/(V_uf$ + A_eff*C_eff$*cot(φ_eff))))^3
+		λ_ci = (λ_qi*N_q - 1)/(N_q - 1)
+	#end if
+	'<strong>Ground inclination factors</strong>'""ref$(Vesic 1973, 1975)
+	#if ω ≡ 0deg
+		λ_cg = 1';'λ_qg = 1';'λ_γg = 1
+	#else
+		'Yet to be implemented
+	#end if
+	'<strong>Base tilt factors</strong>'""ref$(Vesic 1973, 1975)
+	η = 0deg
+	#if φ > 0deg
+		λ_qt = (1 - ((η*π/180deg)*tan(φ)))^2
+		λ_ct = 1 - (2*(η*π÷180deg)/((π + 2)*tan(φ)))
+		λ_γt = λ_qt
+	#else
+		λ_qt = 1""tab$""λ_ct = 1""tab$""λ_γt = 1
+	#end if
+	#post
+	#varsub
+	#equ
+	hline$
+	#if LevelOfDetail$ < 2
+		'<-->
+	#end if
+	
+	'<table class="ABStyleNoBorder">
+	'<thead>
+	'<tr><th>Factors</th><th>Values</th></tr>
+	'</thead>
+	'<tbody>
+	TblExpNoRef$(Bearing Capacity Factors; N_c'</td><td>'N_q'</td><td>'N_γ)
+	TblExpNoRef$(Shape Factors; λ_cs'</td><td>'λ_qs'</td><td>'λ_γs)
+	TblExpNoRef$(Depth Factors; λ_cd'</td><td>'λ_qd'</td><td>'λ_γd)
+	TblExpNoRef$(Load Inclination Factors; λ_ci'</td><td>'λ_qi'</td><td>'λ_γi)
+	TblExpNoRef$(Ground Inclination Factors; λ_cg'</td><td>'λ_qg'</td><td>'λ_γg)
+	TblExpNoRef$(Base Tilt Factors; λ_ct'</td><td>'λ_qt'</td><td>'λ_γt)
+	'</tbody>
+	'</table>
+	#show
+#end def
+#def quGeneral_B1_VM4$(B_eff$; L_eff$; D_f$; d_water$; Gamma_soil$; s_u$; fi$; fi_eff$; c$; C_eff$; FrontSlope$; H$; H_uf$; V_uf$; LevelOfDetail$)
+	'<h4>Soil Parameters Sh</h4>
+	BearingCapacityFactors_B1_VM4$(B_eff$; L_eff$; D_f$; d_water$; Gamma_soil$; s_u$; fi$; fi_eff$; c$; C_eff$; FrontSlope$; H$; H_uf$; V_uf$; LevelOfDetail$)
+	'<strong>Ultimate bearing pressure (General Expression)</strong>'""ref$(Sec. 3.3.2, B1/VM4, Vesic 1973, 1975)
+	#split
+	q_u = c$*λ_cs*λ_cd*λ_ci*λ_cg*λ_ct*N_c + q*λ_qs*λ_qd*λ_qi*λ_qg*λ_qt*N_q + (1/2)*Γ*B_eff$*λ_γs*λ_γd*λ_γi*λ_γg*λ_γt*N_γ
+	#wrap
+#end def
+#def qu_Undrained_B1_VM4$(B_eff$; L_eff$; D_f$; d_water$; Gamma_soil$; s_u$; fi$; fi_eff$; c$; C_eff$; FrontSlope$; H$; H_uf$; V_uf$; LevelOfDetail$)
+	'For undrained analysis,'φ_undrained = 0deg' needs to be used.
+	BearingCapacityFactors_B1_VM4$(B_eff$; L_eff$; D_f$; d_water$; Gamma_soil$; s_u$; φ_undrained; fi_eff$; c$; C_eff$; FrontSlope$; H$; H_uf$; V_uf$; LevelOfDetail$)
+	'<strong>Ultimate bearing pressure (Undrained)</strong>'""ref$(Sec. 3.3.2, B1/VM4, Vesic 1973, 1975)
+	#split
+	q_u = s_u$*λ_cs*λ_cd*λ_ci*λ_cg*λ_ct*N_c + q*λ_qg
+	#wrap
+#end def
+#def qu_Drained_B1_VM4$(B_eff$; L_eff$; D_f$; d_water$; Gamma_soil$; s_u$; fi$; fi_eff$; c$; C_eff$; FrontSlope$; H$; H_uf$; V_uf$; LevelOfDetail$)
+	BearingCapacityFactors_B1_VM4$(B_eff$; L_eff$; D_f$; d_water$; Gamma_soil$; s_u$; fi$; fi_eff$; c$; C_eff$; FrontSlope$; H$; H_uf$; V_uf$; LevelOfDetail$)
+	'<strong>Ultimate bearing pressure (Drained)</strong>'""ref$(Sec. 3.3.2, B1/VM4, Vesic 1973, 1975)
+	'Submerged density,'γ_sub = Gamma_soil$ - 10kN/m^3
+	'Vertical effective stress in ground near footing,'q_eff = γ_sub*D_f$
+	#split
+	q_u = C_eff$*λ_cs*λ_cd*λ_ci*λ_cg*N_c + q_eff*λ_qs*λ_qd*λ_qi*λ_qg*N_q + (1/2)*γ_sub*B_eff$*λ_γs*λ_γd*λ_γi*λ_γg*N_γ
+	#wrap
+#end def
+#local
+Heading1$(Sample Bearing Capacity - Undrained)
+B_f = ? {1.43}m""tab$""L_f = ? {10}m""tab$""D_f = ? {0.4}m
+φ = ? {0}deg""tab$""φ_eff = ? {25}deg""tab$""γ_soil = 18kN/m^3""tab$""s_u = ? {75}kPa""tab$""
+c = ? {20}kPa""tab$""c_eff = ? {12.5}kPa""tab$""ω = 0deg";"η = 0deg";"H = ? {932.9}kN""tab$""H_uf = ? {200}kN""tab$""V_uf = ? {100}kN
+d_w = ? {0}m
+
+qu_Undrained_B1_VM4$(B_f; L_f; D_f; d_w;γ_soil; s_u; φ; φ_eff; c; c_eff; ω; H; H_uf; V_uf;1)
+Heading1$(Sample Bearing Capacity - Drained)
+B_f = ? {2.27}m""tab$""L_f = ? {100}m""tab$""D_f = ? {0.4}m
+φ = ? {25}deg""tab$""φ_eff = ? {25}deg""tab$""γ_soil = 18kN/m^3""tab$""s_u = ? {75}kPa""tab$""
+c = ? {20}kPa""tab$""c_eff = ? {12.5}kPa""tab$""ω = 0deg";"η = 0deg";"H = ? {7047}kN""tab$""H_uf = ? {7047}kN""tab$""V_uf = ? {14448}kN
+d_w = ? {0}m
+
+qu_Drained_B1_VM4$(B_f; L_f; D_f; d_w;γ_soil; s_u; φ; φ_eff; c; c_eff; ω; H; H_uf; V_uf;1)

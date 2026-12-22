@@ -32,6 +32,7 @@
   [data-table] :is(td, th) { cursor: text; }
   [data-table] :is(td, th) input { box-sizing: border-box; width: 100%; min-width: 6em; font: 13px Consolas, monospace; border: 1px solid #477ec4; border-radius: 3px; padding: 2px 4px; }
   .hidden-line { color: #8a8f98; background: #f8f9fa; font: 13px/1.4 Consolas, monospace; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; }
+  .source-line { color: #172033; font: 13px/1.4 Consolas, monospace; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; }
   .hidden-head { display: block; width: 100%; border: 0; border-radius: 4px; padding: 2px 8px; text-align: left; color: #707780; background: #f1f2f4; font: 12px system-ui, sans-serif; cursor: pointer; }
 </style>
 </head>
@@ -48,6 +49,7 @@
   let state = { rows: [], activeIndex: 0, editing: true, pending: false };
   let editor;
   const rendered = [];
+  const containers = new Map();
   let drawing = false;
   let nextSession = 0;
   const send = (type, data = {}) => parent.postMessage({ type, ...data }, '*');
@@ -66,10 +68,62 @@
     }
   }
 
-  const isHidden = row => !row.html.trim() && !row.table && row.text.trim() !== '';
+  const isHidden = row => row.evaluated && !row.rawText && (row.htmlDirective || !row.html.trim()) && !row.table && row.text.trim() !== '';
   const isBlank = row => !row.html.trim() && !row.table && !row.control && !row.text.trim();
+  const isUnresolved = row => !row.evaluated && !row.html.trim() && !row.parts.length && !!row.text.trim();
   const lastLine = row => row.lineNumber + row.text.split('\n').length - 1;
   const expandedGroups = new Set();
+  const visibleParts = row => row.parts.filter(part => part.html.trim() || (typeof part.text === 'string' && part.text.trim()));
+  let visibleByRow = [];
+  let previousOutput = [];
+  let nextOutput = [];
+
+  function preparePlacements() {
+    visibleByRow = state.rows.map(visibleParts);
+    let before;
+    let after;
+    previousOutput = state.rows.map((row, index) => {
+      const previous = before;
+      const parts = visibleByRow[index];
+      if (parts.length) {
+        const part = parts.reduce((a, b) => a.order > b.order ? a : b);
+        before = { index, part };
+      }
+      return previous;
+    });
+    nextOutput = new Array(state.rows.length);
+    for (let index = state.rows.length - 1; index >= 0; index--) {
+      nextOutput[index] = after;
+      const parts = visibleByRow[index];
+      if (parts.length) {
+        const part = parts.reduce((a, b) => a.order < b.order ? a : b);
+        after = { index, part };
+      }
+    }
+  }
+
+  function sourcePlacement(index, line = state.rows[index].lineNumber, withinRow = false) {
+    let before = previousOutput[index];
+    let after = nextOutput[index];
+    if (withinRow) {
+      for (const part of visibleByRow[index]) {
+        if (part.lineNumber < line && (!before || before.index !== index || part.order > before.part.order))
+          before = { index, part };
+        if (part.lineNumber > line && (!after || after.index !== index || part.order < after.part.order))
+          after = { index, part };
+      }
+    }
+    let order = index;
+    if (before && after && before.part.order < after.part.order)
+      order = before.part.order + (after.part.order - before.part.order) *
+        (line - before.part.lineNumber) / (after.part.lineNumber - before.part.lineNumber);
+    else if (before) order = before.part.order + 0.5;
+    else if (after) order = after.part.order - 0.5;
+    const path = before && after && JSON.stringify(before.part.containers) === JSON.stringify(after.part.containers) &&
+      /^(div|section|article|main|blockquote)$/i.test(before.part.containers.at(-1)?.name ?? '')
+      ? before.part.containers : [];
+    return { path, order };
+  }
 
   function hiddenGroups() {
     const groups = state.rows.map(() => undefined);
@@ -78,8 +132,8 @@
       if (!isHidden(state.rows[start])) { start++; continue; }
       let end = start;
       let next = start + 1;
-      while (next < state.rows.length && (isHidden(state.rows[next]) || isBlank(state.rows[next]))) {
-        if (isHidden(state.rows[next])) end = next;
+      while (next < state.rows.length && isHidden(state.rows[next])) {
+        end = next;
         next++;
       }
       const key = state.rows[start].id;
@@ -146,8 +200,9 @@
       const top = document.body.getBoundingClientRect().top;
       const numbers = document.createDocumentFragment();
       for (const entry of rendered) {
-        const first = entry.nodes[0];
-        const anchors = [first, ...entry.nodes.slice(1).filter(node => node.classList.contains('hidden-line'))];
+        const first = entry.nodes.find(node => node instanceof Element && container.contains(node));
+        if (!first) continue;
+        const anchors = [first];
         for (const node of anchors) {
           if (node.hidden) continue;
           const number = document.createElement('span');
@@ -171,6 +226,85 @@
     editor.setSelectionRange(start, end);
   }
 
+  function reconcileRows() {
+    const output = [];
+    for (const [rowIndex, entry] of rendered.entries()) {
+      entry.nodes.forEach((node, index) => {
+        const path = entry.paths[index];
+        if (state.readOnly && (!path || (node instanceof Element && node.matches('.empty, .source-line')))) return;
+        if (path) {
+          output.push({ node, path, order: entry.orders[index] });
+          return;
+        }
+        const parts = visibleByRow[rowIndex];
+        const inner = state.rows[rowIndex].hiddenLines?.length && node instanceof Element &&
+          (node.classList.contains('hidden-line') || node.dataset.group?.endsWith(':inner'));
+        let placement = sourcePlacement(rowIndex, inner ? Number(node.dataset.line) : undefined, inner);
+        if (parts.length && !inner) {
+          const before = node instanceof Element && (node.classList.contains('table-tools') || state.rows[rowIndex].htmlDirective);
+          const part = parts.reduce((a, b) => before ? (a.order < b.order ? a : b) : (a.order > b.order ? a : b));
+          const safe = !(node instanceof Element && node.classList.contains('source-line')) &&
+            /^(div|section|article|main|blockquote)$/i.test(part.containers.at(-1)?.name ?? '');
+          placement = { path: safe ? part.containers : [], order: part.order + (before ? -0.5 : 0.5) };
+        }
+        output.push({ node, ...placement });
+      });
+    }
+    output.sort((a, b) => a.order - b.order);
+    const desired = new Map([[container, []]]);
+    const used = new Set();
+    for (const { node, path } of output) {
+      let parent = container;
+      for (const descriptor of path) {
+        const signature = JSON.stringify(descriptor);
+        let cached = containers.get(descriptor.id);
+        if (!cached || cached.signature !== signature) {
+          const wrapper = document.createElementNS(descriptor.namespace, descriptor.name);
+          for (const attribute of descriptor.attributes)
+            wrapper.setAttributeNS(attribute.namespace, attribute.name, attribute.value);
+          cached = { node: wrapper, signature };
+          containers.set(descriptor.id, cached);
+        }
+        const wrapper = cached.node;
+        if (!desired.has(wrapper)) {
+          desired.get(parent).push(wrapper);
+          desired.set(wrapper, []);
+        }
+        used.add(descriptor.id);
+        parent = wrapper;
+      }
+      desired.get(parent).push(node);
+    }
+    for (const [parent, children] of desired) {
+      for (let i = 0; i < children.length; i++) {
+        if (parent.childNodes[i] !== children[i]) parent.insertBefore(children[i], parent.childNodes[i] || null);
+      }
+      while (parent.childNodes.length > children.length) parent.lastChild.remove();
+    }
+    for (const key of containers.keys()) {
+      if (!used.has(key)) containers.delete(key);
+    }
+  }
+
+  function appendPart(part, nodes, paths, orders) {
+    if (typeof part.text === 'string') {
+      nodes.push(document.createTextNode(part.text));
+      paths.push(part.containers);
+      orders.push(part.order);
+      return;
+    }
+    const context = part.containers.at(-1);
+    const parent = context ? document.createElementNS(context.namespace, context.name) : container;
+    const range = document.createRange();
+    range.selectNodeContents(parent);
+    const fragment = range.createContextualFragment(part.html);
+    for (const node of [...fragment.children]) {
+      nodes.push(node);
+      paths.push(part.containers);
+      orders.push(part.order);
+    }
+  }
+
   function draw() {
     container.classList.toggle('pending', state.pending);
     while (rendered.length > state.rows.length) {
@@ -178,31 +312,35 @@
       if (removed.nodes.some(node => node.contains(editor))) editor = undefined;
       removed.nodes.forEach(node => node.remove());
     }
+    preparePlacements();
     const groups = hiddenGroups();
+    const focused = document.activeElement === editor;
+    const selection = focused ? [editor.selectionStart, editor.selectionEnd] : undefined;
+    let focusEditor = false;
     state.rows.forEach((row, index) => {
       const entry = rendered[index];
       const hidden = isHidden(row);
       const group = groups[index];
       const innerKey = `${row.id}:inner`;
       const innerExpanded = expandedGroups.has(innerKey);
-      const sig = JSON.stringify([row.lineNumber, hidden ? row.text : '', row.hiddenLines, group, state.collapseHidden, innerExpanded]);
-      const replace = nodes => {
+      const blank = isBlank(row) || isUnresolved(row) || entry?.inlineBlank || entry?.inlineUnknown ? sourcePlacement(index) : undefined;
+      const sig = JSON.stringify([row.lineNumber, hidden ? row.text : '', row.hiddenLines, group, state.collapseHidden, innerExpanded,
+        row.parts.map(part => [part.order, part.containers]), row.evaluated, isBlank(row) || isUnresolved(row) ? blank : undefined]);
+      const replace = (nodes, paths = nodes.map(() => undefined), orders = nodes.map(() => 0)) => {
         if (entry) entry.nodes.forEach(node => node.remove());
-        const previous = index > 0 ? rendered[index - 1].nodes.at(-1) : undefined;
-        let next = previous ? previous.nextSibling : container.firstChild;
-        const firstRow = nodes.find(node => !node.dataset.group);
+        const firstRow = nodes.find(node => node instanceof Element && !node.dataset.group);
         if (firstRow) {
           firstRow.tabIndex = 0;
           firstRow.setAttribute('aria-label', `Line ${row.lineNumber}`);
         }
         for (const node of nodes) {
+          if (!(node instanceof Element)) continue;
           if (node.dataset.group) continue;
           node.dataset.row = row.id;
           node.dataset.line ||= String(row.lineNumber);
           if (row.table && row.html) node.dataset.table = '';
         }
-        for (const node of nodes) container.insertBefore(node, next);
-        rendered[index] = { id: row.id, html: row.html, sig, editing: false, nodes };
+        rendered[index] = { id: row.id, html: row.html, sig, editing: false, nodes, paths, orders };
         return rendered[index];
       };
       const active = state.editing && index === state.activeIndex;
@@ -220,11 +358,36 @@
           const nodes = [];
           if (group && index === group.start) nodes.push(groupButton(group.key, row.lineNumber, lastLine(state.rows[group.end]), true));
           nodes.push(element);
-          replace(nodes).editing = true;
-          editor.focus();
-          placeSelection();
+          const outputIndex = entry?.paths.findIndex(path => path);
+          const inline = isBlank(row) || isUnresolved(row);
+          const path = inline ? blank.path : outputIndex >= 0 ? entry.paths[outputIndex] : undefined;
+          const order = inline ? blank.order : outputIndex >= 0 ? entry.orders[outputIndex] : 0;
+          const current = replace(nodes, nodes.map(node => node === element ? path : undefined),
+            nodes.map(node => node === element ? order : 0));
+          current.editing = true;
+          current.inlineBlank = isBlank(row);
+          current.inlineUnknown = isUnresolved(row);
+          focusEditor = true;
         } else {
           entry.id = row.id;
+          if (entry.inlineBlank && isUnresolved(row)) entry.inlineUnknown = true;
+          if (entry.inlineUnknown && row.evaluated && !isBlank(row)) {
+            const editorIndex = entry.nodes.findIndex(node => node.contains(editor));
+            const part = row.parts.find(item => typeof item.text !== 'string' && item.html.trim());
+            entry.paths[editorIndex] = part?.containers;
+            entry.orders[editorIndex] = part?.order ?? 0;
+            entry.inlineBlank = false;
+            entry.inlineUnknown = false;
+            if (group && index === group.start) {
+              entry.nodes.unshift(groupButton(group.key, row.lineNumber, lastLine(state.rows[group.end]), true));
+              entry.paths.unshift(undefined);
+              entry.orders.unshift(0);
+            }
+          } else if (entry.inlineBlank || entry.inlineUnknown) {
+            const editorIndex = entry.nodes.findIndex(node => node.contains(editor));
+            entry.paths[editorIndex] = blank.path;
+            entry.orders[editorIndex] = blank.order;
+          }
           for (const node of entry.nodes) {
             node.dataset.row = row.id;
             node.dataset.line = String(row.lineNumber);
@@ -252,26 +415,44 @@
             nodes.push(label);
           }
           nodes.push(line);
-          replace(nodes);
+          const paths = nodes.map(node => node === line && isBlank(row) ? blank.path : undefined);
+          const orders = nodes.map(node => node === line && isBlank(row) ? blank.order : 0);
+          for (const part of row.parts) appendPart(part, nodes, paths, orders);
+          replace(nodes, paths, orders);
           return;
         }
-        const template = document.createElement('template');
-        template.innerHTML = row.html;
-        let nodes = [...template.content.children];
+        let nodes = [];
+        let paths = [];
+        let orders = [];
+        for (const part of row.parts) appendPart(part, nodes, paths, orders);
         if (row.table && nodes.length) {
           const tools = document.createElement('div');
           tools.className = 'table-tools';
           tools.textContent = '\u270e Edit table code';
           nodes.unshift(tools);
+          paths.unshift(undefined);
+          orders.unshift(0);
         }
         if (!nodes.length) {
           const placeholder = document.createElement('div');
-          placeholder.className = row.control ? 'control-empty' : 'empty';
-          placeholder.textContent = row.control ? 'Edit control block' : '\u00a0';
+          placeholder.className = isUnresolved(row) || row.rawText ? 'source-line' : row.control ? 'control-empty' : 'empty';
+          placeholder.textContent = isUnresolved(row) || row.rawText ? row.text : row.control ? 'Edit control block' : '\u00a0';
           nodes = [placeholder];
+          paths = [isBlank(row) || isUnresolved(row) ? blank.path : undefined];
+          orders = [isBlank(row) || isUnresolved(row) ? blank.order : 0];
+        } else if (!nodes.some(node => node instanceof Element)) {
+          const line = document.createElement('div');
+          line.className = 'source-line';
+          line.textContent = row.text;
+          nodes.push(line);
+          paths.push(undefined);
+          orders.push(0);
         }
-        if (state.collapseHidden && row.hiddenLines?.length)
+        if (state.collapseHidden && row.hiddenLines?.length) {
           nodes.push(groupButton(innerKey, row.hiddenLines[0].number, row.hiddenLines.at(-1).number, innerExpanded));
+          paths.push(undefined);
+          orders.push(0);
+        }
         for (const item of row.hiddenLines || []) {
           const line = document.createElement('div');
           line.className = 'hidden-line';
@@ -279,10 +460,20 @@
           line.textContent = item.text;
           line.hidden = state.collapseHidden && !innerExpanded;
           nodes.push(line);
+          paths.push(undefined);
+          orders.push(0);
         }
-        replace(nodes);
+        replace(nodes, paths, orders);
       }
     });
+    reconcileRows();
+    if (focusEditor) {
+      editor.focus();
+      placeSelection();
+    } else if (focused && editor && document.activeElement !== editor) {
+      editor.focus();
+      editor.setSelectionRange(selection[0], selection[1]);
+    }
     updateNumbers();
   }
 
@@ -327,7 +518,7 @@
     return true;
   }
 
-  container.addEventListener('click', event => {
+  document.addEventListener('click', event => {
     const tocLink = event.target.closest('#toc a[href^="#"]');
     if (tocLink) {
       const target = document.getElementById(tocLink.getAttribute('href').slice(1));
@@ -346,6 +537,7 @@
       drawing = false;
       return;
     }
+    if (state.readOnly) return;
     if (event.target.closest('.suggest')) return;
     const row = event.target.closest('[data-row]');
     if (!row || event.target === editor) return;
@@ -495,7 +687,7 @@
       start: editor.selectionStart, end: editor.selectionEnd });
   }
 
-  container.addEventListener('keydown', event => {
+  document.addEventListener('keydown', event => {
     if (event.target.tagName === 'INPUT') return;
     if (event.target === editor && !editor.isComposing) {
       if (openSuggest()) {
@@ -550,7 +742,7 @@
       send('move', { delta: event.key === 'ArrowUp' ? -1 : 1 });
     }
   });
-  container.addEventListener('input', event => {
+  document.addEventListener('input', event => {
     if (event.target !== editor) return;
     editor.dataset.sequence = String(Number(editor.dataset.sequence) + 1);
     send('edit', { id: editor.parentElement.dataset.row, session: editor.dataset.session,
@@ -558,10 +750,10 @@
       start: editor.selectionStart, end: editor.selectionEnd });
     if (!skipSuggest) updateSuggest();
   });
-  container.addEventListener('keyup', event => {
+  document.addEventListener('keyup', event => {
     if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) closeSuggest();
   });
-  container.addEventListener('focusout', event => {
+  document.addEventListener('focusout', event => {
     if (event.target === editor) closeSuggest();
     if (!drawing && event.target === editor) send('commit');
   });
@@ -570,11 +762,11 @@
     send('selection', { id: editor.parentElement.dataset.row,
       start: editor.selectionStart, end: editor.selectionEnd });
   }
-  container.addEventListener('select', reportSelection, true);
-  container.addEventListener('keyup', reportSelection);
-  container.addEventListener('click', reportSelection);
-  container.addEventListener('compositionstart', event => { if (event.target === editor) editor.isComposing = true; });
-  container.addEventListener('compositionend', event => { if (event.target === editor) editor.isComposing = false; });
+  document.addEventListener('select', reportSelection, true);
+  document.addEventListener('keyup', reportSelection);
+  document.addEventListener('click', reportSelection);
+  document.addEventListener('compositionstart', event => { if (event.target === editor) editor.isComposing = true; });
+  document.addEventListener('compositionend', event => { if (event.target === editor) editor.isComposing = false; });
   document.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
       event.preventDefault();
@@ -592,10 +784,22 @@
   window.addEventListener('message', event => {
     const data = event.data;
     if (event.source !== parent || !data || data.type !== 'scrollTo' || typeof data.id !== 'string') return;
-    const nodes = [...container.querySelectorAll('[data-row]')].filter(node => node.dataset.row === data.id);
-    const headings = nodes.flatMap(node => [...(node.matches('h1,h2,h3,h4,h5') ? [node] : []), ...node.querySelectorAll('h1,h2,h3,h4,h5')]);
-    const target = (Number.isInteger(data.nth) ? headings[data.nth] : undefined) ?? nodes[0];
+    let nodes = [...document.querySelectorAll('[data-row]')].filter(node => node.dataset.row === data.id);
+    let headings = nodes.flatMap(node => [...(node.matches('h1,h2,h3,h4,h5') ? [node] : []), ...node.querySelectorAll('h1,h2,h3,h4,h5')]);
+    let target = (Number.isInteger(data.nth) ? headings[data.nth] : undefined) ?? nodes[0];
     if (!target) return;
+    const index = state.rows.findIndex(row => row.id === data.id);
+    const group = hiddenGroups()[index];
+    if (group && !group.expanded) {
+      expandedGroups.add(group.key);
+      drawing = true;
+      draw();
+      drawing = false;
+      nodes = [...container.querySelectorAll('[data-row]')].filter(node => node.dataset.row === data.id);
+      headings = nodes.flatMap(node => [...(node.matches('h1,h2,h3,h4,h5') ? [node] : []), ...node.querySelectorAll('h1,h2,h3,h4,h5')]);
+      target = (Number.isInteger(data.nth) ? headings[data.nth] : undefined) ?? nodes[0];
+      if (!target) return;
+    }
     target.scrollIntoView({ block: 'start', behavior: 'smooth' });
     target.classList.add('flash');
     setTimeout(() => target.classList.remove('flash'), 1200);
@@ -611,7 +815,8 @@
     drawing = true;
     draw();
     drawing = false;
-    if (wasEditing && !state.editing) rendered[state.activeIndex]?.nodes[0]?.focus();
+    if (wasEditing && !state.editing && !state.readOnly)
+      rendered[state.activeIndex]?.nodes.find(node => node instanceof HTMLElement)?.focus();
   });
   send('ready');
 })();

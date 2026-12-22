@@ -1,0 +1,161 @@
+#local
+#include AB Style V0.cpd
+#global
+#hide
+'Aggregate size factor,'
+k_a(S_agg) = if(S_agg ≥ 19mm; 1.0; if(S_agg ≤ 10mm; 0.85; 0.85 + (1 - 0.85)/(19mm - 10mm)*(S_agg - 10mm)))'<span style = "color:gray;"><i>[Sec.9.3.9.3.4]</i></Span>
+'Concrete shear stress for estimating basic shear strength of concrete, 'f_c,vb(f) = min(f; 50MPa)
+'Basic shear strength of concrete, 'v_b(f) = max(0.08*sqrt(f_c,vb(f)/MPa); min((0.07 + 10*p_w)*sqrt(f_c,vb(f)/MPa); 0.2*sqrt(f_c,vb(f)/MPa)))*MPa'<span style = "color:gray;"><i>[Sec.9.3.9.3.4]</i></Span>
+
+
+
+
+
+
+#def v_c$(d$; f_c$; S_agg$; p_w$)
+	'Effective depth,'d$
+	'Aggregate size factor,'k_agg = k_a(S_agg$)""ref$(Sec.9.3.9.3.4)
+	'Concrete strength for shear calculation,'f_cvb = f_c,vb(f_c$)""ref$(Sec.9.3.9.3.4)
+	#if d$ ≤ 200mm
+		hide$
+	#end if
+	tab$""'Basic shear strength of concrete is the smaller of:
+	#novar
+	'<table class="ABStyleNoBorder" style="margin-left: auto; margin-right: auto;">
+	'<tbody>
+	'<tr><td style = "text-align:right;">'v_b,1 = (0.07 + 10*p_w$)*sqrt(f_cvb÷MPa)*MPa:f2'</td><td>and</td></tr>
+	'<tr><td style = "text-align:right;">'v_b,2 = 0.2*sqrt(f_cvb÷MPa)*MPa:f2'</td><td>but not less than</td></tr>
+	'<tr><td style = "text-align:right;">'v_b,3 = 0.08*sqrt(f_cvb÷MPa)*MPa:f2'</td></tr>
+	'</tbody>
+	'</table>
+	#if d$ ≤ 200mm
+		unhide$
+	#end if
+	hide$
+	v_bc = max(v_b,3; max(v_b,1; v_b,2))""ref$( 9.3.9.3.4)
+	unhide$
+	#varsub
+	#equ
+	#if d$ ≤ 200mm
+		hide$
+	#end if
+	tab$""'Basic shear strength of cocrete,'v_bc""ref$(Sec.9.3.9.3.4)
+	#if d$ ≤ 200mm
+		unhide$
+	#end if
+	'<hr>
+	#if d$ ≤ 200mm
+		'Since 'd$'≤200mm, nominal shear strength is the maximum of:'""ref$(Sec.9.3.9.3.4(e))
+		#novar
+		'<table class="ABStyleNoBorder" style="margin-left: auto; margin-right: auto;">
+		'<tbody>
+		'<tr><td style = "text-align:right;">'v_c,e3 = (0.07 + 10*p_w$)*k_agg*sqrt(f_c$/MPa)*MPa:f2'</td><td>and</td></tr>
+		'<tr><td style = "text-align:right;">'v_c,e2 = 0.17*k_agg*sqrt(f_c$/MPa)*MPa:f2'</td><td>but not exceeding</td></tr>
+		'<tr><td style = "text-align:right;">'v_c,e1 = 0.2*k_agg*sqrt(f_c$/MPa)*MPa:f2'</td></tr>
+		'</tbody>
+		'</table>
+		hide$
+		v_c = min(v_c,e1; max(v_c,e2; v_c,e3))""ref$( 9.3.9.3.4(e))
+		unhide$
+		#varsub
+		#equ
+		'Nominal shear strength of cocrete,'v_c""ref$(Sec.9.3.9.3.4(e))
+	#else if d$ ≤ 400mm
+		'Since 200mm < 'd$' ≤ 400mm,'""tab$""k_d = 1.0""ref$(Sec.9.3.9.3.4(b)(i))
+		
+		
+		'<hr>
+		tab$""v_c = k_agg*k_d*v_bc
+	#else
+		'Effective depth, 'd$'> 400mm
+		tab$""'Factor,'k_d = (400mm/d$)^0.25""ref$(Sec. 9.3.9.3.4(c))
+		'Nominal shear strength of concrete,'v_c = k_agg*k_d*v_bc
+	#end if
+	'<hr>
+#end def
+hide$
+
+
+unhide$
+#def V_s$(A_v$; S_v$; f_yt$; d$)
+	'Shear strength provided by shear reinforcement:'
+	'EqnWithRef$('V_s = A_v$*f_yt$*(d$/S_v$);(Eq.9-7))
+#end def
+#show
+#local
+'<h3> Shear check of RC slab as per NZS 3101 </h3>
+#pre
+'Version 0.0 - by Harikrishnan Panikkaveettil
+#hide
+
+#local
+#show
+#show
+'<h4>Section Dimensions</h4>'
+'<strong>Cross Section</strong>'
+'Width of section, 'b_w = ? {600}mm
+'Depth of section, 'D = ? {150}mm
+'<strong>Reinforcement Related</strong>'
+'Clear cover, 'C_c = ? {50}mm
+'Number of longitudinal reinforcing bars, 'n_bt = ? {5}
+'Diameter of <ins>longitudinal</ins> reinforcement, 'd_b = ? {0}mm
+'Diameter of <ins>transverse</ins> reinforcement,'d_t = ? {0}mm
+'Number of legs of <ins>transverse</ins> reinforcement, 'n_v,leg = ? {2}
+'Spacing of <ins>transverse</ins> direction, 's_v = ? {150}mm
+#post
+'<strong>Derived section properties for design</strong>'
+'Area of tension steel, 'A_s = n_bt*π/4*d_b^2
+'Effective depth of section, 'd = D - C_c - d_t - d_b/2
+'Reinforcement percentage, 'p_w = A_s/(b_w*d)|%'<span style = "color:gray;"><i>[Sec.9.1]</i></Span>
+'Effective shear area, 'A_cv = b_w*d'<span style = "color:gray;"><i>[Sec 9.3.9.3.3]</i></Span>
+'Area of shear reinforcement,'A_v = n_v,leg*π/4*d_t^2
+'Area of shear reinforcement per unit length,'A_v/s_v|mm^2/m
+#show
+
+'<h4>Material properties</h4>
+'<strong>Concrete</strong>'
+'Grade of concrete, 'f_c = ? {50}MPa
+'Maximum aggregate size,'S_agg = ? {10}mm
+'<strong>Reinforcement</strong>'
+'Grade of <em>transverse</em> reinforcement, 'f_yt = ? {500}MPa
+
+'<h4>Design Forces</h4>'
+'Design shear force, 'V_star = ? {250}kN
+#post
+
+'<h4> Shear Strength Provided by Concrete </h4>'
+'<strong>Nominal shear strength provided by concrete for normal density concrete</strong>''<span style = "color:gray;"><i>[Sec.9.3.9.3.4]</i></Span>
+#hide
+#post
+'Basic shear strength of concrete, 'v_b(f_c)'<span style = "color:gray;"><i>[Sec.9.3.9.3.4]</i></Span>
+'Aggregate size factor, 'k_a(S_agg)'<span style = "color:gray;"><i>[Sec. 9.3.9.3.4]</i></Span>
+
+V_s,min = 1/16*sqrt(f_c/MPa)*MPa*b_w*d'<span style = "color:gray;"><i>[Sec.9.3.9.4.14; (Eq.9-10)]</i></Span>
+
+A_v,min = if(D ≤ 250mm; 0mm^2; V_s,min*s_v/d/f_yt)|mm^2'<span style = "color:gray;"><i>[Sec.9.3.9.4.2; (Eq.9-7)]</i></Span>
+
+k_d = if(A_v ≥ A_v,min; 1.0; if(d > 400mm; (400mm/d)^0.25; 1.0))'<span style = "color:gray;"><i>[Sec.9.3.9.3.4(a)]</i></Span>
+#post
+'Shear resistance by concrete, '
+v_c$(d; f_c; S_agg; p_w)
+
+'Nominal shear strength provided by the concrete for normal density concrete, '
+V_c = v_c*A_cv|kN'<span style = "color:gray;"><i>[Sec.9.3.9.3.4 (Eq.9-5)]</i></Span>
+
+
+
+
+
+
+
+d = 210mm""tab$""f_c = ? {30}MPa""tab$""p_w = ? {0.3}%
+v_c$(d; f_c; S_agg; p_w)
+
+
+A_v""tab$""s_v""tab$""f_yt""tab$""d
+V_s$(A_v; s_v; f_yt; d)
+
+
+#def V_n_RC$(b_w$; d$; Dia_bar$; n_bt$; Dia_Link$; s_v$; fyt$; fc$; S_agg$)
+	
+#end def

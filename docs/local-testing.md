@@ -36,17 +36,19 @@ file exists there, the path relative to the opened file is used. A missing image
 is left as is and does not stop the render. Each `<style>` block is applied as a
 separate stylesheet, so an error in one does not disable the others.
 
-Select a rendered row to edit it; a conditional or loop opens as a complete
+Select a source-linked rendered row to edit it; a conditional or loop opens as a complete
 source block, including inactive branches. Press Escape or leave the editor to
 recalculate. Other rows retain their previous output while editing and update
 after recalculation. Use **Display mode** to choose **Default** (the initial
 default, with adjacent hidden lines in expandable groups), **Working** (hidden lines in gray),
-**Full code** (the complete editable source), or **Report** (print output
-without hidden lines). Rendered views and Full code show
+**Full code** (editable source on the left and a read-only rendered preview on the right), or **Report** (print output
+without hidden lines). Hidden lines, blank lines, and table-code controls appear
+in worksheet order. Edit raw HTML text without a source anchor in the worksheet
+or in Full code. Rendered views and Full code show
 source line numbers. Full code uses Calcpad syntax colors; if highlighting
-fails, the source remains editable and an error is displayed. Control-flow and table blocks are edited together, and
+fails, the source remains editable and an error is displayed. Uncheck **Unwrapped code** to wrap long source lines. The preview recalculates when the source editor loses focus. Control-flow and table blocks are edited together, and
 their Working-view number identifies the start of the block.
-Previously saved display choices are retained. Explicit worksheet page breaks
+The editor always opens in **Default** mode. Explicit worksheet page breaks
 are marked in the editable rendered views. In Report, enable **Page view** to
 see the actual PDF pagination; this requires a local Chromium-family browser.
 Report and PDF output use the same base equation formatting as the rendered
@@ -55,6 +57,11 @@ editor, while retaining worksheet-specific styles and print visibility rules.
 styles. Choose **Classic Calcpad** to use the classic variable, unit and math
 formatting in rendered views, Report, Page view and exported PDFs. This
 preference is saved locally and does not change worksheet source.
+
+Use **Standard editor** and **WYSIWYG** to switch editors in the same browser
+tab. The active worksheet, its file path and unsaved changes are transferred;
+save your work before closing or reloading the tab. When the Standard editor
+has other tabs open, switching warns that those tabs will be closed.
 **Export to PDF** downloads a PDF of the current source, including unsaved
 edits; it requires a local Chromium-family browser.
 **Download .cpd** saves a copy; it does not
@@ -89,6 +96,9 @@ Complex layouts may not match the standard editor exactly, and the focused and
 full-source textareas do not share an undo history. Unsaved changes are lost on
 reload unless downloaded. Because the browser cannot confirm that a download
 was saved, the editor may still warn about unsaved changes after a download.
+Editable previews preserve shared HTML containers and engine output order.
+The source editor temporarily replaces the output being edited; use Report to
+inspect the complete print layout.
 
 To run the browser integration test while the launcher is running, use another
 PowerShell window:
@@ -115,7 +125,7 @@ npm ci
 npm run build
 ```
 
-Lines that produce no output (#hide regions, #def, includes of definitions) appear in gray in Working mode; select a line to edit it. Default mode groups consecutive hidden lines into collapsed sections; select a section to expand or collapse it and edit its lines. Empty source lines appear as blank lines.
+Lines that produce no output (#hide regions, #def, includes of definitions) appear in gray in their worksheet positions in Working mode; select a line to edit it. Default mode groups consecutive hidden lines into collapsed sections in the same positions; select a section to expand or collapse it and edit its lines. Empty source lines remain visible as blank lines.
 
 **Table cells.** Click a rendered table cell to edit that cell's source (Enter saves, Esc cancels). Cells are editable only when each `<td>`/`<th>` opens and closes on the same source line; otherwise use the "Edit table code" link above the table to edit the whole block.
 

@@ -1,0 +1,64 @@
+#hide
+#def Originator$ = HP
+#def CalcLocation$ = Location
+#def DwgReference$ = Drawing No
+#def ProjectName$ = Sample Project
+#def JobNo$ = ABCE 000-2024
+#def Checker$ = AB
+#def Date$ = Nov 24
+#def Rev$ = A
+#show
+#include ./Modules/Header Page.cpd
+#include ./Modules/toc_1.cpd
+#include ./Modules/AB Style V0.cpd
+#include .\Modules\svg_drawing.cpd
+#include ./Modules/Beam Deflection - V0.cpd
+#hide
+#include ./Modules/NZ_Steel_Sections.cpd
+#show
+break$
+'<h1>Introduction</h1>
+'A ramp needs to be designed to support vehicular loading.
+'<img style="width:80vw;" src="./Images/Sketch.png" alt="Sketch.png">
+
+'<h1>Loading</h1>
+'Axle load,'Q_axle = ?{240}kN
+'Wheel load,'Q_wheel = Q_axle/2
+'Contact area,'a_1 = ?{900}mm'and 'a_2 = ?{600}mm
+tab$""tab$""tab$""'OR 'a_3 = ?{3000}mm' and 'a_4 = ?{200}mm
+'<hr>
+'Wheel pressure,'q_wheel,1 = Q_wheel/(a_1*a_2)
+tab$""tab$""tab$""q_wheel,2 = Q_wheel/(a_3*a_4)
+'Critical wheel load case,'q_wheel = max(q_wheel,1; q_wheel,2)
+'<hr>
+'Overall area load,'q_udl = ?{3.5}kPa
+'<hr>
+'Total imposed load,'q = q_udl + q_wheel
+
+'<h1>Plate Geometry</h1>
+'Thickness of plate,'t_p = ?{16}mm
+'Span of plate,'L_p = ?{400}mm
+'Grade of steel,'f_y = ?{250}MPa
+
+
+
+
+'<h1>Section capacity</h1>
+'Section modulus,'Z_e = t_p^2/6|mm^3/m
+'Section capacity,'φM_n,p = 0.9*Z_e*f_y|kNm/m
+
+
+'<h1>Analysis</h1>
+'Demand,'M_star = 1.5*q*L_p^2/8
+
+check$(M_star; φM_n,p)
+
+
+
+#val
+'<script src="./Modules/toc.js" type="text/javascript"></script>
+'<script>			
+'  window.addEventListener("load", function (event) {
+'    makeList({"target": "#toc", "parent": "article","maxLevel":3});
+'  });
+'</script>

@@ -1,0 +1,321 @@
+#local
+#include AB Style V0.cpd
+#global
+#def line$(x1$; y1$; x2$; y2$; style$) = '<line x1="'x1$'" y1="'y1$'" x2="'x2$'" y2="'y2$'" style$/>
+#def rect$(x$; y$; w$; h$; style$) = '<rect x="'x$'" y="'y$'" width="'w$'" height="'h$'" style$/>
+#def point$(x$; y$; style$) = '<circle cx="'x$'" cy="'y$'" r="2" style$/>
+#def circle$(x$; y$; r$; style$) = '<circle cx="'x$'" cy="'y$'" r="'r$'" style$/>
+#def texth$(x$; y$; s$) = '<text x="'x$'" y="'y$'" text-anchor="middle">s$</text>
+#def textv$(x$; y$; s$) = '<text x="'x$'" y="'y$'" text-anchor="middle" transform="rotate(-90,'x$','y$')">s$</text>
+#def text$(x$; y$; a$; s$) = '<text x="'x$'" y="'y$'" text-anchor="middle" transform="rotate(-'a$','x$','y$')">s$</text>=
+#def sec_style$ = style="stroke:black; stroke-width:3; fill:lightyellow"
+#def main_style$ = style="stroke:black; stroke-width:1.5; fill:none"
+#def thin_style$ = style="stroke:black; stroke-width:0.5; fill:none"
+#def dashedStyle$ = stroke-dasharray="20,20,20,20" style="stroke:black; stroke-width:1"
+#def axis_style$ = stroke-dasharray="60,15,10,15" style="stroke:green; stroke-width:1"
+#def dim_style$ = style="stroke:goldenrod; stroke-width:0.5; fill:goldenrod"
+#def arrow_style$ = style="stroke:red; stroke-width:1; fill:red"
+#def arrow_style2$ = style="stroke:blue; stroke-width:2; fill:blue"
+#def point_style$ = style="stroke:none; fill:red"
+#def dimh$(x1$; x2$; y$; s$)
+	 line$(x1$; y$ - 5; x1$; y$ + 5; dim_style$)
+	 line$(x2$; y$ - 5; x2$; y$ + 5; dim_style$)
+	 line$(x1$ - 5; y$; x2$ + 5; y$; dim_style$)
+	 point$(x2$; y$; dim_style$)
+	 point$(x1$; y$; dim_style$)
+	 texth$((x1$ + x2$)/2; y$ - 2; s$)
+#end def
+#def dimv$(x$; y1$; y2$; s$)
+	 line$(x$ - 5; y1$; x$ + 5; y1$; dim_style$)
+	 line$(x$ - 5; y2$; x$ + 5; y2$; dim_style$)
+	 line$(x$; y1$ - 5; x$; y2$ + 5; dim_style$)
+	 point$(x$; y1$; dim_style$)
+	 point$(x$; y2$; dim_style$)
+	 textv$(x$ - 2; (y1$ + y2$)/2; s$)
+#end def
+#def arrowh$(x1$; y1$; x2$; y2$)
+	 line$(x1$; y1$; x2$; y2$; arrow_style$)
+	 line$(x2$; y2$; x2$ - 10; y2$ - 10; arrow_style$)
+	 line$(x2$; y2$; x2$ - 10; y2$ + 10; arrow_style$)
+#end def
+#hide
+Angle(x1; y1; x2; y2) = if(x2 ≡ x1; if(y2 ≥ y1; 90*deg; -90*deg); atan2((x2 - x1); (y2 - y1)))
+#show
+#def arrow$(x1$; y1$; x2$; y2$)
+	line$(x1$; y1$; x2$; y2$; arrow_style$)
+	line$(x2$-12*cos(Angle(x1$; y1$; x2$; y2$)+30deg); y2$-12*sin(Angle(x1$; y1$; x2$; y2$)+30deg); x2$; y2$; arrow_style$)
+	line$(x2$-12*cos(Angle(x1$; y1$; x2$; y2$)-30deg); y2$-12*sin(Angle(x1$; y1$; x2$; y2$)-30deg); x2$; y2$; arrow_style$)
+#end def
+#def arrow_a_L$(x1$; y1$; a$; L$)
+	arrow$(x1$; y1$; x1$+L$*cos(a$); y1$+L$*sin(a$))
+#end def
+#def text_a_L$(x1$; y1$; a$; L$; s$) = '<text x="'x1$+L$*cos(a$)'" y="'y1$+L$*sin(a$)'" text-anchor="middle" transform="rotate('a$','x1$+L$*cos(a$)','y1$+L$*sin(a$)')">s$</text>
+#def arc$(x0$; y0$; r$; a$; b$; style$) = '<path d="M'(x0$ + r$*cos(b$))' '(y0$+r$*sin(b$))' A 'r$' 'r$' 0 0 0 '(x0$+r$*cos(b$+a$))' '(y0$+r$*sin(b$+a$))'"style$/>
+#def texth_small$(x$; y$; s$; c$) = '<text x="'x$'" y="'y$'" text-anchor="middle" font-size="60%" fill="'c$'">s$</text>
+#def textv_small$(x$; y$; s$) = '<text x="'x$'" y="'y$'" text-anchor="middle" font-size="60%" transform="rotate(-90,'x$','y$')">s$</text>
+#def dimh_small$(x1$; x2$; y$; s$)
+	line$(x1$; y$ - 5; x1$; y$ + 5; dim_style$)
+	line$(x2$; y$ - 5; x2$; y$ + 5; dim_style$)
+	line$(x1$; y$; x2$; y$; dim_style$)
+	circle$(x1$; y$; 1.5; dim_style$)
+	circle$(x2$; y$; 1.5; dim_style$)
+	texth_small$((x1$ + x2$)/2; y$ - 1; s$; 'black')
+#end def
+#def dimv_small$(x$; y1$; y2$; s$)
+	 line$(x$ - 5; y1$; x$ + 5; y1$; dim_style$)
+	 line$(x$ - 5; y2$; x$ + 5; y2$; dim_style$)
+	 line$(x$; y1$ - 5; x$; y2$ + 5; dim_style$)
+	 point$(x$; y1$; dim_style$)
+	 point$(x$; y2$; dim_style$)
+	 textv_small$(x$ - 2; (y1$ + y2$)/2; s$)
+#end def
+
+#def DrawArrow$(ax$; ay$; ah$; as$; val$)
+	#if val$ < 0
+		t_dir = 1
+	#else
+		t_dir = -1
+	#end if
+	t_head_w = ah$*0.15
+	t_head_h = ah$*0.26*t_dir
+	t_body_y = ay$ + ah$*t_dir
+	t_tip_y = ay$ + t_head_h
+	'<line x1="'ax$'" y1="'ay$'" x2="'ax$'" y2="'t_body_y'" style="stroke:RoyalBlue; stroke-width:1.8"/>
+	'<line x1="'ax$'" y1="'ay$'" x2="'ax$ - t_head_w'" y2="'t_tip_y'" style="stroke:RoyalBlue; stroke-width:1.8"/>
+	'<line x1="'ax$'" y1="'ay$'" x2="'ax$ + t_head_w'" y2="'t_tip_y'" style="stroke:RoyalBlue; stroke-width:1.8"/>
+	#if val$ < 0
+		texth_small$(ax$; t_body_y + 10; as$; 'RoyalBlue')
+	#else
+		texth_small$(ax$; t_body_y - 4; as$; 'RoyalBlue')
+	#end if
+#end def
+#def DrawUDL_P$(W_in$; X0_in$; X1_in$; P_in$; A_in$; L_in$; SC_in$)
+	hide$
+	temp_W = W_in$/(kN/m)
+	temp_X0 = X0_in$/m
+	temp_X1 = X1_in$/m
+	temp_P = P_in$/kN
+	temp_A = A_in$/m
+	temp_L = L_in$/m
+	t_sc = 255*SC_in$/temp_L
+	t_cl = 20*SC_in$
+	t_ni = len(temp_W)
+	t_np = len(temp_P)
+	t_yb = 0
+	t_xe = (255*SC_in$) + t_cl
+	t_v_step = 22
+	La_dn = 0
+	Lb_dn = 0
+	Lc_dn = 0
+	Ld_dn = 0
+	La_up = 0
+	Lb_up = 0
+	Lc_up = 0
+	Ld_up = 0
+	v_max_yd_dn = 0
+	v_max_yd_up = 0
+	#for j = 1 : t_ni
+		t_w_j = max(extract(temp_W; [j]))
+		t_s_j = max(extract(temp_X0; [j]))
+		t_e_j = max(extract(temp_X1; [j]))
+		#if abs(t_w_j) > 0.0001
+			#if t_w_j < 0
+				#if t_s_j ≥ (La_up - 0.001)
+					v_l = 0
+					La_up = t_e_j
+				#else if t_s_j ≥ (Lb_up - 0.001)
+					v_l = 1
+					Lb_up = t_e_j
+				#else if t_s_j ≥ (Lc_up - 0.001)
+					v_l = 2
+					Lc_up = t_e_j
+				#else
+					v_l = 3
+					Ld_up = t_e_j
+				#end if
+				v_curr = (v_l*t_v_step + 45)
+				#if v_curr > v_max_yd_up
+					v_max_yd_up = v_curr
+				#end if
+			#else
+				#if t_s_j ≥ (La_dn - 0.001)
+					v_l = 0
+					La_dn = t_e_j
+				#else if t_s_j ≥ (Lb_dn - 0.001)
+					v_l = 1
+					Lb_dn = t_e_j
+				#else if t_s_j ≥ (Lc_dn - 0.001)
+					v_l = 2
+					Lc_dn = t_e_j
+				#else
+					v_l = 3
+					Ld_dn = t_e_j
+				#end if
+				v_curr = (v_l*t_v_step + 30)
+				#if v_curr > v_max_yd_dn
+					v_max_yd_dn = v_curr
+				#end if
+			#end if
+		#end if
+	#loop
+	v_dim_p_top = v_max_yd_up + 35
+	#if v_max_yd_up ≡ 0
+		v_dim_p_top = 55
+	#end if
+	v_y_min = -(v_dim_p_top + 15)
+	v_y_total_span = v_max_yd_dn + 25
+	v_y_max = v_y_total_span + 15
+	v_vb_h = v_y_max - v_y_min
+	v_vb_w = t_xe + t_cl
+	v_svg_w = 300*SC_in$
+	La_dn = 0
+	Lb_dn = 0
+	Lc_dn = 0
+	Ld_dn = 0
+	La_up = 0
+	Lb_up = 0
+	Lc_up = 0
+	Ld_up = 0
+	unhide$
+	#show
+	#post
+	#val
+	'<svg viewBox="0 'v_y_min' 'v_vb_w' 'v_vb_h'" xmlns="http://www.w3.org/2000/svg" style="width:'v_svg_w'pt; height:auto; font-family: sans-serif;">
+	'<line x1="'t_cl'" y1="'t_yb'" x2="'t_xe'" y2="'t_yb'" style="stroke:black; stroke-width:2"/>
+	hide$
+	t_sh = 10
+	unhide$
+	'<path d="M 't_cl' 't_yb' L 't_cl - 5' 't_yb + 10' L 't_cl + 5' 't_yb + 10' Z" style="fill:#d0d0d0; stroke:gray; stroke-width:0.8"/>
+	'<circle cx="'t_xe'" cy="'t_yb + 5'" r="5" style="fill:#d0d0d0; stroke:gray; stroke-width:0.8"/>
+	'<line x1="'t_xe - 5'" y1="'t_yb + 10'" x2="'t_xe + 5'" y2="'t_yb + 10'" style="stroke:gray; stroke-width:0.8"/>
+	#for i = 1 : t_ni
+		hide$
+		t_s_i = max(extract(temp_X0; [i]))
+		t_e_i = max(extract(temp_X1; [i]))
+		t_w_i = max(extract(temp_W; [i]))
+		#if abs(t_w_i) > 0.0001
+			t_x0 = t_s_i*t_sc + t_cl
+			t_x1 = t_e_i*t_sc + t_cl
+			t_wm = max(abs(temp_W))
+			#if t_wm ≡ 0
+				t_wm = 1
+			#end if
+			t_r_arc = 10*sqrt(abs(t_w_i)/t_wm)
+			#if t_r_arc < 5
+				t_r_arc = 5
+			#end if
+			t_nw = round(((t_e_i - t_s_i)*t_sc)/(2*t_r_arc))
+			#if t_nw < 1
+				t_nw = 1
+			#end if
+			t_ra = ((t_e_i - t_s_i)*t_sc)/(2*t_nw)
+			#if t_w_i < 0
+				t_swp = 1
+				#if t_s_i ≥ (La_up - 0.001)
+					v_lvl = 0
+					t_ref = La_up
+					La_up = t_e_i
+				#else if t_s_i ≥ (Lb_up - 0.001)
+					v_lvl = 1
+					t_ref = Lb_up
+					Lb_up = t_e_i
+				#else if t_s_i ≥ (Lc_up - 0.001)
+					v_lvl = 2
+					t_ref = Lc_up
+					Lc_up = t_e_i
+				#else
+					v_lvl = 3
+					t_ref = Ld_up
+					Ld_up = t_e_i
+				#end if
+				t_off = -v_lvl*t_v_step
+				v_yd = t_yb - (v_lvl*t_v_step + 28)
+			#else
+				t_swp = 0
+				#if t_s_i ≥ (La_dn - 0.001)
+					v_lvl = 0
+					t_ref = La_dn
+					La_dn = t_e_i
+				#else if t_s_i ≥ (Lb_dn - 0.001)
+					v_lvl = 1
+					t_ref = Lb_dn
+					Lb_dn = t_e_i
+				#else if t_s_i ≥ (Lc_dn - 0.001)
+					v_lvl = 2
+					t_ref = Lc_dn
+					Lc_dn = t_e_i
+				#else
+					v_lvl = 3
+					t_ref = Ld_dn
+					Ld_dn = t_e_i
+				#end if
+				t_off = v_lvl*t_v_step
+				v_yd = t_yb + (v_lvl*t_v_step + 22)
+			#end if
+			t_gap_v = t_s_i - t_ref
+			unhide$
+			#show
+			#for c = 0 : t_nw - 1
+				hide$
+				v_xa = t_x1 - c*2*t_ra
+				v_xb = t_x1 - (c + 1)*2*t_ra
+				unhide$
+				#show
+				'<path d="M 'v_xa' 't_yb - t_off' A 't_ra' 't_ra' 0 0 't_swp' 'v_xb' 't_yb - t_off'" style="fill:none; stroke:RoyalBlue; stroke-width:1.2"/>
+			#loop
+			#if t_w_i < 0
+				texth_small$((t_x0 + t_x1)/2; t_yb + t_ra + 12 - t_off; 't_w_i'kN/m; 'RoyalBlue')
+			#else
+				texth_small$((t_x0 + t_x1)/2; t_yb - t_ra - 4 - t_off; 't_w_i'kN/m; 'RoyalBlue')
+			#end if
+			#if t_gap_v > 0.001
+				dimh_small$(t_ref * t_sc + t_cl; t_x0; v_yd; 't_gap_v'm)
+			#end if
+			dimh_small$(t_x0; t_x1; v_yd; 't_e_i - t_s_i'm)
+		#end if
+	#loop
+	hide$
+	temp_prev_a = 0
+	v_yd_p = -(v_dim_p_top)
+	unhide$
+	#show
+	#for k = 1 : t_np
+		hide$
+		temp_p_v = max(extract(temp_P; [k]))
+		#if abs(temp_p_v) > 0.0001
+			temp_a_p = max(extract(temp_A; [k]))
+			t_px = temp_a_p*t_sc + t_cl
+			t_dst = temp_a_p - temp_prev_a
+			t_pm = max(abs(temp_P))
+			#if t_pm ≡ 0
+				t_pm = 1
+			#end if
+			t_ah = (15 + 15*sqrt(abs(temp_p_v)/t_pm))
+			unhide$
+			#show
+			DrawArrow$(t_px; t_yb; t_ah; 'temp_p_v'kN; temp_p_v)
+			#if t_dst > 0.001
+				dimh_small$(temp_prev_a * t_sc + t_cl; t_px; v_yd_p; 't_dst'm)
+			#end if
+			hide$
+			temp_prev_a = temp_a_p
+		#end if
+	#loop
+	unhide$
+	#show
+	dimh_small$(t_cl; t_xe; v_y_total_span; 'temp_L'm)
+	'</svg>
+	#varsub
+	#equ
+#end def
+#local
+w = [5; 0; 15]*kN/m
+x_0 = [0; 3; 7]*m
+x_1 = [4; 8; 9]*m
+P = [20; 0]*kN
+L = 10m
+a = [L/4; 2*L/3]
+DrawUDL_P$(w; x_0; x_1; P; a; L; 1.5)
+#equ
+w = [1; 2; 3]
+w.1

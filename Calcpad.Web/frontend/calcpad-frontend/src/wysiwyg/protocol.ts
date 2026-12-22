@@ -46,10 +46,21 @@ export interface RenderDimensions {
   height?: number;
 }
 
+/** An ancestor shared by output blocks in the evaluated HTML document. */
+export interface RenderContainer {
+  id: string;
+  name: string;
+  namespace: string;
+  attributes: Array<{ name: string; namespace: string | null; value: string }>;
+}
+
 /** Sanitized output belonging to a source line. HTML is never an identity. */
 export interface RenderBlock {
   lineId: LineId;
   html: string;
+  /** Text directly inside a shared container, rather than an HTML element. */
+  text?: string;
+  containers?: readonly RenderContainer[];
   heightHint?: number;
   status: RenderStatus;
   /** Full source ownership, including multi-line constructs. */

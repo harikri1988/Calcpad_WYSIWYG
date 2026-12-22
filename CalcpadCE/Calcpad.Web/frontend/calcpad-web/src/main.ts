@@ -2,6 +2,7 @@ import * as monaco from 'monaco-editor';
 import { createApp, nextTick, watch, type Ref } from 'vue';
 import type { Composer } from 'vue-i18n';
 import App from './App.vue';
+import { takeEditorHandoff, writeEditorHandoff } from './editor-handoff';
 import { createCalcpadI18n, readLocaleSetting, menuLabelsFor } from 'calcpad-frontend/i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -434,9 +435,10 @@ async function bootstrap(): Promise<void> {
     }
 
     const editorBridge = activeBridge as unknown as EditorBridge;
-    const getFileContext = 'buildFileContext' in activeBridge
-        ? (content: string) => (activeBridge as any).buildFileContext(content)
-        : undefined;
+    const getFileContext = (content: string, group: EditorGroup = activeGroup): Promise<{ sourceFilePath?: string }> =>
+        isTauri
+            ? (activeBridge as any).buildFileContext(content)
+            : Promise.resolve({ sourceFilePath: group.tabs.activeTab?.filePath ?? undefined });
 
     function tabDocKey(tabId: string): string {
         return `tab:${tabId}`;
@@ -553,7 +555,7 @@ async function bootstrap(): Promise<void> {
 
     async function refreshDefinitionsFor(group: EditorGroup): Promise<void> {
         const content = group.editor.getValue();
-        const ctx = getFileContext ? await getFileContext(content) : {};
+        const ctx = await getFileContext(content, group);
         editorBridge.definitions.refreshDefinitions(content, docKeyFor(group), ctx.sourceFilePath, `defs:${group.id}`, useTrace());
     }
 
@@ -963,7 +965,7 @@ async function bootstrap(): Promise<void> {
             return;
         }
 
-        const fileContext = getFileContext ? await getFileContext(content) : {};
+        const fileContext = await getFileContext(content, group);
         const pdfView = (mode === 'preview' || mode === 'report')
             && editorBridge.getExtraSetting('previewPdf') === 'true';
 
@@ -1181,14 +1183,14 @@ async function bootstrap(): Promise<void> {
 
         // Per-group diagnostics.
         group.diagnostics = setupDiagnostics(ed, activeBridge.api, linterMinSeverity,
-            getFileContext, `lint:${group.id}`, useTrace, runFollows, onLinted, linkFile,
+            content => getFileContext(content, group), `lint:${group.id}`, useTrace, runFollows, onLinted, linkFile,
             () => activeBridge.getSettings().math.isComplex);
 
         const draftForSymbolAt = async (model: monaco.editor.ITextModel, pos: monaco.Position) => {
             const defs = editorBridge.definitions.getCachedDefinitions(getActiveDocumentKey());
             if (!defs) return null;
             const content = model.getValue();
-            const ctx = getFileContext ? await getFileContext(content) : {};
+            const ctx = await getFileContext(content, group);
             const symbol = await editorBridge.api.symbolAtPosition(content, pos.lineNumber - 1, pos.column - 1, ctx.sourceFilePath)
                 .catch(() => null);
             return snippetDraftAt(defs, symbol, model.getWordAtPosition(pos)?.word);
@@ -1426,7 +1428,41 @@ async function bootstrap(): Promise<void> {
 
     // Seed the first tab. On web we put the sample in it; on desktop it's
     // an empty Untitled-1 ready to receive an Open or paste.
-    primaryGroup.tabs.newUntitled(isTauri ? '' : getSampleContent());
+    const handoff = isTauri ? undefined : takeEditorHandoff('standard');
+    if (handoff) {
+        primaryGroup.tabs.importTab({
+            title: handoff.title,
+            filePath: handoff.filePath,
+            content: handoff.source,
+            dirty: handoff.dirty,
+            viewState: null,
+            version: 0,
+        });
+    } else {
+        primaryGroup.tabs.newUntitled(isTauri ? '' : getSampleContent());
+    }
+
+    appInstance.onWysiwygRequest = () => {
+        const active = activeGroup.tabs.activeTab;
+        const model = activeGroup.tabs.activeModel;
+        if (!active || !model) return;
+        const otherTabs = [...groups.values()].flatMap(group => group.tabs.all)
+            .filter(tab => tab.id !== active.id);
+        if (otherTabs.length && !window.confirm('Only the active document will be transferred. Other open tabs and their unsaved changes will be closed. Continue?')) return;
+        try {
+            writeEditorHandoff({
+                destination: 'wysiwyg',
+                source: model.getValue(),
+                filePath: active.filePath,
+                title: active.title,
+                dirty: active.dirty,
+            });
+        } catch (cause) {
+            window.alert(`Unable to switch editor: ${cause instanceof Error ? cause.message : String(cause)}`);
+            return;
+        }
+        window.location.assign('/wysiwyg.html');
+    };
 
     // ---- Split / merge / focus wiring ----
     let confirmCloseGroup: (g: EditorGroup) => Promise<boolean> = async () => true;
