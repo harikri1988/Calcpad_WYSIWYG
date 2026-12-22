@@ -25,6 +25,215 @@ async function mockPicker(page, path) {
   await page.route('**/api/calcpad/local-worksheet/pick', route => route.fulfill({ json: { path, content } }));
 }
 
+test('opens in Default mode regardless of the previous display choice', { timeout: 30000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    const mode = page.getByRole('combobox', { name: 'Display mode' });
+    await mode.selectOption('report');
+    await page.reload();
+    assert.equal(await mode.inputValue(), 'default');
+    await page.evaluate(() => localStorage.setItem('calcpad.wysiwyg.display-mode', 'source-all'));
+    await page.reload();
+    assert.equal(await mode.inputValue(), 'default');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('transfers the active worksheet and unsaved edits between editors', { timeout: 90000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await mockPicker(page, samplePath);
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    await page.getByRole('button', { name: 'Open .cpd' }).click();
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
+    const sourceEditor = page.getByRole('textbox', { name: 'Worksheet source' });
+    const source = (await sourceEditor.inputValue()).replace('?{3}m', '?{5}m');
+    await sourceEditor.fill(source);
+    const standardConversion = page.waitForRequest(request => {
+      if (request.frame().url() !== `${baseUrl}/` || !request.url().endsWith('/api/calcpad/convert') || request.method() !== 'POST') return false;
+      const body = request.postDataJSON();
+      return body.sourceFilePath === samplePath && body.content?.includes('?{5}m');
+    }, { timeout: 30000 });
+    await page.getByRole('link', { name: 'Standard editor' }).click();
+    await page.waitForURL(`${baseUrl}/`);
+    await page.waitForFunction(() => window.monaco?.editor.getModels().length > 0);
+    await standardConversion;
+    assert.equal((await page.evaluate(() => window.monaco.editor.getModels()[0].getValue())).replace(/\r\n/g, '\n'), source.replace(/\r\n/g, '\n'));
+    assert.ok(await page.getByText('Sample file.cpd', { exact: false }).count());
+    await page.evaluate(() => {
+      const model = window.monaco.editor.getModels()[0];
+      model.setValue(model.getValue().replace('?{5}m', '?{4}m'));
+    });
+    await page.getByRole('link', { name: 'WYSIWYG', exact: true }).click();
+    await page.waitForURL(`${baseUrl}/wysiwyg.html`);
+    assert.equal(await page.getByRole('combobox', { name: 'Display mode' }).inputValue(), 'default');
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    await frame.getByText('Floor area of box,', { exact: false }).filter({ hasText: /= 24\s*m2/ }).waitFor();
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
+    assert.match(await sourceEditor.inputValue(), /\?\{4\}m/);
+    assert.equal(await page.locator('.filename [title="Unsaved changes"]').count(), 1);
+    assert.match(await page.locator('.filename').innerText(), /Sample file\.cpd/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('keeps the worksheet open when the editor handoff cannot be stored', { timeout: 30000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
+    const editor = page.getByRole('textbox', { name: 'Worksheet source' });
+    await editor.fill('x = 5m');
+    await page.evaluate(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === 'calcpad.editor-handoff') throw new Error('storage unavailable');
+        return setItem.call(this, key, value);
+      };
+    });
+    await page.getByRole('link', { name: 'Standard editor' }).click();
+    await page.getByRole('alert').filter({ hasText: 'Unable to switch editor: storage unavailable' }).waitFor({ timeout: 5000 });
+    assert.equal(await editor.inputValue(), 'x = 5m');
+    assert.match(page.url(), /\/wysiwyg\.html$/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Full code shows an equal, read-only rendered preview beside the source', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+    await mockPicker(page, samplePath);
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    await page.getByRole('button', { name: 'Open .cpd' }).click();
+    const frameElement = page.locator('iframe[title="Rendered worksheet"]');
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    const floor = frame.getByText('Floor area of box,', { exact: false });
+    await floor.filter({ hasText: /= 18\s*m2/ }).waitFor();
+    const mode = page.getByRole('combobox', { name: 'Display mode' });
+    await mode.selectOption('source-all');
+    const editor = page.getByRole('textbox', { name: 'Worksheet source' });
+    await editor.waitFor();
+    await floor.filter({ hasText: /= 18\s*m2/ }).waitFor();
+
+    async function checkSplit() {
+      const sourceBox = await page.locator('.source-view').boundingBox();
+      const previewBox = await frameElement.boundingBox();
+      assert.ok(sourceBox && previewBox);
+      assert.ok(Math.abs(sourceBox.width - previewBox.width) <= 1);
+      assert.ok(Math.abs(sourceBox.x + sourceBox.width - previewBox.x) <= 1);
+    }
+    await checkSplit();
+    await page.getByRole('button', { name: 'Toggle left pane' }).click();
+    await page.getByRole('button', { name: 'Toggle right pane' }).click();
+    await checkSplit();
+
+    await floor.click();
+    assert.equal(await frame.locator('textarea').count(), 0);
+    const source = await editor.inputValue();
+    await editor.fill(source.replace('?{3}m', '?{5}m'));
+    await editor.blur();
+    await floor.filter({ hasText: /= 30\s*m2/ }).waitFor();
+    assert.equal(await frame.locator('textarea').count(), 0);
+
+    await mode.selectOption('focused-rendered');
+    assert.equal(await editor.isVisible(), false);
+    await floor.click();
+    await frame.locator('textarea').waitFor();
+    await mode.selectOption('source-all');
+    await floor.filter({ hasText: /= 30\s*m2/ }).waitFor();
+    assert.equal(await frame.locator('textarea').count(), 0);
+    assert.match(await editor.inputValue(), /\?\{5\}m/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Full code can wrap long lines without changing source or misaligning line numbers', { timeout: 30000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    const mode = page.getByRole('combobox', { name: 'Display mode' });
+    await mode.selectOption('source-all');
+    const toggle = page.getByRole('checkbox', { name: 'Unwrapped code' });
+    const editor = page.getByRole('textbox', { name: 'Worksheet source' });
+    const source = `'${'longword '.repeat(80)}\n'second line\n\n'end`;
+    await editor.fill(source);
+    assert.equal(await toggle.isChecked(), true);
+    assert.equal(await editor.getAttribute('wrap'), 'off');
+    assert.ok(await editor.evaluate(element => element.scrollWidth > element.clientWidth));
+
+    await toggle.uncheck();
+    assert.equal(await editor.getAttribute('wrap'), 'soft');
+    assert.equal(await editor.inputValue(), source);
+    await page.waitForFunction(() => {
+      const gutter = document.querySelector('.source-gutter');
+      return gutter && gutter.children[0].getBoundingClientRect().height > 40;
+    });
+    async function checkAlignment() {
+      const positions = await page.evaluate(() => {
+        const gutter = document.querySelector('.source-gutter');
+        const highlight = document.querySelector('.source-highlight');
+        const walker = document.createTreeWalker(highlight, NodeFilter.SHOW_TEXT);
+        const tops = {};
+        let text;
+        while ((text = walker.nextNode())) {
+          for (const word of ['longword', 'second line']) {
+            const index = text.textContent.indexOf(word);
+            if (index < 0 || tops[word] !== undefined) continue;
+            const range = document.createRange();
+            range.setStart(text, index);
+            range.setEnd(text, index + 1);
+            tops[word] = range.getBoundingClientRect().top;
+          }
+        }
+        if (tops.longword === undefined || tops['second line'] === undefined)
+          throw new Error('Source lines were not highlighted');
+        return [
+          gutter.children[1].getBoundingClientRect().top - gutter.children[0].getBoundingClientRect().top,
+          tops['second line'] - tops.longword,
+        ];
+      });
+      assert.ok(Math.abs(positions[0] - positions[1]) < 2, `Line number and source differ: ${positions}`);
+    }
+    await checkAlignment();
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await page.waitForTimeout(100);
+    await checkAlignment();
+    const longSource = Array.from({ length: 60 }, (_, index) => `'${index} ${'longword '.repeat(20)}`).join('\n');
+    await editor.fill(longSource);
+    await page.waitForFunction(() => document.querySelector('.source-gutter').children.length === 60);
+    await editor.evaluate(element => {
+      element.scrollTop = 1000;
+      element.dispatchEvent(new Event('scroll'));
+    });
+    await page.waitForFunction(() => {
+      const editor = document.querySelector('.source-editor');
+      return editor.scrollTop > 0
+        && document.querySelector('.source-gutter').scrollTop === editor.scrollTop
+        && document.querySelector('.source-highlight').scrollTop === editor.scrollTop;
+    });
+    await editor.fill(source);
+    await toggle.check();
+    assert.equal(await editor.inputValue(), source);
+    assert.ok(await editor.evaluate(element => element.scrollWidth > element.clientWidth));
+    await mode.selectOption('default');
+    assert.equal(await toggle.count(), 0);
+    await mode.selectOption('source-all');
+    assert.equal(await toggle.isChecked(), true);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Full code displays Calcpad syntax colors while preserving editable source', { timeout: 30000 }, async () => {
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   try {
@@ -361,6 +570,187 @@ test('renders included images, plot output and worksheet CSS in the isolated pre
   }
 });
 
+test('preserves cross-line macro wrappers around plots and subsequent output', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    const path = fileURLToPath(new URL('./fixtures/white-wrapper-main.cpd', import.meta.url));
+    const content = `#include white-wrapper.cpd
+'<style>body{background-color:lavender}.white-area p{color:rgb(12,34,56)}</style>
+StartWhiteDiv$
+$Plot{x @ x = 0 : 1}
+'<section class="inner" style="border:2px solid red">
+'Inside
+'</section>
+'</div>
+'Outside`;
+    await page.route('**/api/calcpad/local-worksheet/pick', route => route.fulfill({ json: { path, content } }));
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    await page.getByRole('button', { name: 'Open .cpd' }).click();
+    const mode = page.getByRole('combobox', { name: 'Display mode' });
+    await mode.selectOption('source-all');
+    const source = page.getByRole('textbox', { name: 'Worksheet source' });
+    await source.waitFor();
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    await frame.locator('.white-area img[data-plot="png"]').waitFor();
+    await source.press('Control+Home');
+    await source.dispatchEvent('select');
+    await mode.selectOption('default');
+    const inside = frame.getByText('Inside', { exact: true });
+    await inside.waitFor();
+    assert.equal(await inside.evaluate(el => getComputedStyle(el).color), 'rgb(12, 34, 56)');
+    assert.equal(await inside.evaluate(el => getComputedStyle(el.closest('.white-area')).backgroundColor), 'rgb(255, 255, 255)');
+    assert.equal(await inside.evaluate(el => getComputedStyle(el.closest('.inner')).borderTopWidth), '2px');
+    assert.equal(await frame.locator('.white-area img[data-plot="png"]').count(), 1);
+    assert.equal(await frame.getByText('Outside', { exact: true }).evaluate(el => !!el.closest('.white-area')), false);
+    await inside.click();
+    const editor = frame.getByRole('textbox', { name: 'Edit line 6' });
+    await editor.fill("'Changed");
+    await escapeEditor(frame, editor);
+    await frame.locator('.white-area').getByText('Changed', { exact: true }).waitFor();
+    await mode.selectOption('report');
+    const report = page.frameLocator('iframe[title="Worksheet report"]');
+    await report.locator('.white-area').getByText('Changed', { exact: true }).waitFor();
+    assert.equal(await report.locator('.white-area img[data-plot="png"]').count(), 1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('preserves shared macro containers, sibling selectors and nested list structure', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    const mode = page.getByRole('combobox', { name: 'Display mode' });
+    await mode.selectOption('source-all');
+    const source = page.getByRole('textbox', { name: 'Worksheet source' });
+    await source.fill(`#def OpenBox$ = '<div id="shared-box" class="box">
+#def CloseBox$ = '</div>
+'<style>.box > p + p{color:rgb(17, 34, 51)}</style>
+OpenBox$
+'<p>First paragraph</p>
+#hide
+temporary = 3
+#show
+'<p>Second paragraph</p>
+'<ul class="items">
+'<li>First item</li>
+'<li>Second item</li>
+'</ul>
+CloseBox$
+'After box`);
+    await source.blur();
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    const box = frame.locator('#shared-box');
+    await frame.getByText('Second item', { exact: true }).waitFor();
+    assert.equal(await box.count(), 1);
+    assert.equal(await box.locator(':scope > p').count(), 2);
+    assert.equal(await box.getByText('Second paragraph', { exact: true }).evaluate(el => getComputedStyle(el).color), 'rgb(17, 34, 51)');
+    assert.equal(await box.locator('ul.items > li').count(), 2);
+    assert.equal(await frame.getByText('After box', { exact: true }).evaluate(el => !!el.closest('#shared-box')), false);
+    await source.press('Control+Home');
+    await source.dispatchEvent('select');
+    await mode.selectOption('focused-rendered');
+    await frame.getByText('Second paragraph', { exact: true }).click();
+    const editor = frame.getByRole('textbox', { name: 'Edit line 9' });
+    await editor.fill("'<p>Updated paragraph</p>");
+    await escapeEditor(frame, editor);
+    await box.getByText('Updated paragraph', { exact: true }).waitFor();
+    assert.equal(await box.count(), 1);
+    assert.equal(await box.locator('ul.items > li').count(), 2);
+    assert.equal(await frame.locator('#rows .hidden-line', { hasText: 'temporary = 3' }).count(), 1);
+    await mode.selectOption('default');
+    await page.getByRole('region', { name: 'Variables' }).getByRole('button', { name: /^temporary/ }).click();
+    await frame.locator('#rows .hidden-line[data-line="7"]:visible').waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('preserves mixed text, generated tables and multiline SVG macros', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    const mode = page.getByRole('combobox', { name: 'Display mode' });
+    await mode.selectOption('source-all');
+    const source = page.getByRole('textbox', { name: 'Worksheet source' });
+    await source.fill(`#def Rows$(Count$)
+'<table id="macro-table">
+#for i = 1 : Count$
+'<tr><td>'i'</td></tr>
+#loop
+'</table>
+#end def
+'<div id="mixed">Before
+'<span>Middle</span>
+'After
+'</div>
+Rows$(3)
+#def StartSvg$ = '<svg id="macro-svg" xmlns="http://www.w3.org/2000/svg" width="100" height="50">
+StartSvg$
+'<g>
+'<circle cx="10" cy="10" r="5"/>
+'<circle cx="25" cy="10" r="5"/>
+'</g>
+'</svg>`);
+    await source.blur();
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    await frame.locator('#macro-table tr').nth(2).waitFor();
+    let previewText = await frame.locator('#mixed').textContent();
+    const previewRows = await frame.locator('#macro-table tr').allTextContents();
+    assert.match(previewText, /Before\s*Middle\s*After/);
+    assert.deepEqual(previewRows.map(text => text.trim()), ['i = 1', 'i = 2', 'i = 3']);
+    const circles = frame.locator('#macro-svg g > circle');
+    assert.equal(await circles.count(), 2);
+    assert.equal(await circles.first().evaluate(el => el.namespaceURI), 'http://www.w3.org/2000/svg');
+    await mode.selectOption('focused-rendered');
+    await frame.locator('#rows .source-line[data-line="8"]').click();
+    const editor = frame.getByRole('textbox', { name: 'Edit line 8' });
+    await editor.fill(`'<div id="mixed">Changed`);
+    await escapeEditor(frame, editor);
+    await frame.locator('#mixed').filter({ hasText: 'Changed' }).waitFor();
+    previewText = await frame.locator('#mixed').textContent();
+    await mode.selectOption('report');
+    const report = page.frameLocator('iframe[title="Worksheet report"]');
+    await report.locator('#macro-table tr').nth(2).waitFor();
+    assert.equal(await report.locator('#mixed').textContent(), previewText);
+    assert.deepEqual(await report.locator('#macro-table tr').allTextContents(), previewRows);
+    assert.equal(await report.locator('#macro-svg g > circle').count(), 2);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('preserves unanchored raw HTML text and keeps its source editable', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    const mode = page.getByRole('combobox', { name: 'Display mode' });
+    await mode.selectOption('source-all');
+    const source = page.getByRole('textbox', { name: 'Worksheet source' });
+    await source.fill('#html\nPlain text at body level\n<p>Paragraph</p>\n#end html');
+    await source.press('Control+End');
+    await source.dispatchEvent('select');
+    await mode.selectOption('focused-rendered');
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    await frame.locator('#rows').getByText('Plain text at body level', { exact: false }).waitFor();
+    assert.equal(await frame.locator('#rows .source-line[data-line="2"]').evaluate(el => getComputedStyle(el).color), 'rgb(23, 32, 51)');
+    await frame.locator('#rows .source-line[data-line="2"]').click();
+    const editor = frame.getByRole('textbox', { name: 'Edit line 2' });
+    await editor.fill('Updated plain text');
+    await escapeEditor(frame, editor);
+    await frame.locator('#rows').getByText('Updated plain text', { exact: false }).waitFor();
+    await mode.selectOption('report');
+    const report = page.frameLocator('iframe[title="Worksheet report"]');
+    await report.getByText('Updated plain text', { exact: false }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
 test('renders graphics and macros from the nested ramp example', { timeout: 60000 }, async () => {
   const path = fileURLToPath(new URL('../../../../../Examples/Nested Files Example/187 - 2026 - Waipa Civil - New Ramp_Stiffener Check.cpd', import.meta.url));
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
@@ -413,6 +803,64 @@ test('resolves included images, isolates worksheet CSS sheets and keeps heading 
   }
 });
 
+test('keeps the startup editor in the worksheet while evaluation is pending', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  try {
+    const page = await browser.newPage();
+    await page.route('**/api/calcpad/convert', async route => {
+      await gate;
+      await route.continue();
+    });
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    const editor = frame.getByRole('textbox', { name: 'Edit line 1' });
+    await editor.waitFor();
+    assert.equal(await editor.inputValue(), "'Open a .cpd file to begin.");
+    assert.equal(await editor.evaluate(node => !!node.closest('#rows')), true);
+    assert.equal(await frame.locator('.hidden-head, .hidden-line').count(), 0);
+    release();
+    await page.waitForResponse(response => response.url().endsWith('/api/calcpad/convert'));
+    await frame.locator('#rows .editing textarea').waitFor();
+    assert.equal(await frame.locator('.hidden-head').count(), 0);
+    assert.equal(await frame.locator('.hidden-line').count(), 0);
+  } finally {
+    release();
+    await browser.close();
+  }
+});
+
+test('classifies the startup line as hidden after evaluation confirms it', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(() => sessionStorage.setItem('calcpad.editor-handoff', JSON.stringify({
+      destination: 'wysiwyg', source: "#hide\nx = 2\n#show\n'Visible", filePath: null, title: 'Untitled.cpd', dirty: true,
+    })));
+    await page.route('**/api/calcpad/convert', async route => {
+      await gate;
+      await route.continue();
+    });
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    const editor = frame.getByRole('textbox', { name: 'Edit line 1' });
+    await editor.waitFor();
+    assert.equal(await editor.evaluate(node => !!node.closest('#rows')), true);
+    assert.equal(await frame.locator('.hidden-head, .hidden-line').count(), 0);
+    release();
+    await frame.getByText('Visible', { exact: true }).waitFor();
+    await frame.locator('#rows .editing textarea').waitFor();
+    assert.equal(await editor.inputValue(), '#hide');
+    await frame.getByRole('button', { name: /Hidden:.*lines 1.3/ }).waitFor();
+  } finally {
+    release();
+    await browser.close();
+  }
+});
+
 test('creates a new blank worksheet', { timeout: 60000 }, async () => {
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   try {
@@ -431,6 +879,54 @@ test('creates a new blank worksheet', { timeout: 60000 }, async () => {
     await frame.getByRole('textbox', { name: 'Edit line 1' }).waitFor();
     assert.equal(await frame.getByRole('textbox', { name: 'Edit line 1' }).inputValue(), '');
     assert.equal(await frame.locator('[data-line="1"]').filter({ hasText: /5/ }).count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('places hidden groups and working lines between their surrounding content', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    const mode = page.getByRole('combobox', { name: 'Display mode' });
+    await mode.selectOption('source-all');
+    const source = page.getByRole('textbox', { name: 'Worksheet source' });
+    await source.fill("'First\n#hide\nx = 2\n#show\n\n'Middle\n#hide\ny = 3\n#show\n'Last");
+    await source.blur();
+    await mode.selectOption('default');
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    await frame.getByRole('textbox', { name: 'Edit line 10' }).press('Escape');
+    const first = frame.getByText('First', { exact: true });
+    const middle = frame.getByText('Middle', { exact: true });
+    const last = frame.getByText('Last', { exact: true });
+    await last.waitFor();
+    const groups = frame.locator('#rows .hidden-head');
+    assert.equal(await groups.count(), 2);
+    let positions = await Promise.all([first, groups.nth(0), middle, groups.nth(1), last].map(item => item.boundingBox()));
+    assert.ok(positions.every((box, index) => !index || positions[index - 1].y < box.y));
+    const blank = frame.locator('#rows [data-line="5"]');
+    assert.equal(await blank.isVisible(), true);
+    assert.ok((await groups.first().boundingBox()).y < (await blank.boundingBox()).y &&
+      (await blank.boundingBox()).y < (await middle.boundingBox()).y);
+    await groups.first().click();
+    const hidden = frame.locator('.hidden-line[data-line="3"]');
+    assert.equal(await hidden.isVisible(), true);
+    positions = await Promise.all([first, hidden, middle].map(item => item.boundingBox()));
+    assert.ok(positions[0].y < positions[1].y && positions[1].y < positions[2].y);
+    await mode.selectOption('focused-rendered');
+    positions = await Promise.all([first, hidden, middle, frame.locator('.hidden-line[data-line="8"]'), last].map(item => item.boundingBox()));
+    assert.ok(positions.every((box, index) => !index || positions[index - 1].y < box.y));
+    await hidden.click();
+    const editor = frame.getByRole('textbox', { name: 'Edit line 3' });
+    positions = await Promise.all([first, editor, middle].map(item => item.boundingBox()));
+    assert.ok(positions[0].y < positions[1].y && positions[1].y < positions[2].y);
+    await escapeEditor(frame, editor);
+    await mode.selectOption('report');
+    const report = page.frameLocator('iframe[title="Worksheet report"]');
+    await report.getByText('Last', { exact: true }).waitFor();
+    assert.equal(await report.getByText('x = 2', { exact: true }).count(), 0);
+    assert.equal(await report.getByText('y = 3', { exact: true }).count(), 0);
   } finally {
     await browser.close();
   }
@@ -514,12 +1010,19 @@ test('Default mode groups long runs and hidden lines inside control blocks', { t
     await frame.getByRole('textbox', { name: 'Edit block starting at line 126' }).press('Escape');
     await frame.getByText('Visible branch', { exact: true }).waitFor();
     const groups = frame.locator('.hidden-head');
-    assert.equal(await groups.count(), 2);
-    assert.match(await groups.first().innerText(), /lines 1.125/);
+    assert.equal(await groups.count(), 3);
+    assert.match(await groups.first().innerText(), /lines 1.21/);
     await groups.first().click();
     assert.equal(await frame.locator('.empty[data-line="22"]:visible').count(), 1);
     await frame.getByRole('button', { name: /lines 126.130/ }).click();
     assert.equal(await frame.locator('.hidden-line[data-line="129"]').innerText(), "'Hidden branch");
+    await mode.selectOption('focused-rendered');
+    const positions = await Promise.all([
+      frame.locator('.hidden-line[data-line="126"]'),
+      frame.getByText('Visible branch', { exact: true }),
+      frame.locator('.hidden-line[data-line="129"]'),
+    ].map(item => item.boundingBox()));
+    assert.ok(positions[0].y < positions[1].y && positions[1].y < positions[2].y);
     await frame.locator('.hidden-line[data-line="129"]').click();
     assert.match(await frame.getByRole('textbox', { name: 'Edit block starting at line 126' }).inputValue(), /Hidden branch/);
   } finally {
@@ -546,7 +1049,7 @@ test('switches modes with source line numbers and print-specific visibility', { 
     await mode.selectOption('focused-rendered');
     const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
     await frame.getByText('Screen only', { exact: true }).waitFor();
-    assert.equal(await frame.locator('.line-number[data-number="8"]').count(), 1);
+    await frame.locator('.line-number[data-number="8"]').waitFor();
     assert.equal(await frame.locator('.hidden-line[data-line="8"]').innerText(), 'x = 2');
     await mode.selectOption('report');
     const report = page.frameLocator('iframe[title="Worksheet report"]');
@@ -634,7 +1137,10 @@ test('preserves included headers, worksheet fonts, contents and page breaks', { 
     assert.match(await frame.locator('.eq').first().evaluate(el => getComputedStyle(el).fontFamily), /Tahoma/i);
     assert.deepEqual(await frame.locator('#toc a').allTextContents(), ['1. First heading', '1.1. Second heading']);
     await frame.locator('.page-break-marker').first().waitFor({ state: 'attached' });
-    const marker = await frame.locator('.page-break-marker').first().boundingBox();
+    const marker = await frame.locator('.page-break-marker').first().evaluate(el => {
+      const { x, width } = el.getBoundingClientRect();
+      return { x, width };
+    });
     const viewport = await frame.locator('body').evaluate(() => document.documentElement.clientWidth);
     assert.ok(marker.x <= 1 && marker.width >= viewport - 2, 'page break spans the canvas');
     await frame.locator('#toc a').last().click();
@@ -891,11 +1397,12 @@ test('keeps later lines separate when an included header leaves a table open', {
     await page.goto(`${baseUrl}/wysiwyg.html`);
     await page.getByRole('button', { name: 'Open .cpd' }).click();
     const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
-    await frame.locator('h1[data-line="20"]').waitFor();
-    await frame.locator('h1[data-line="20"]').click();
+    const heading = frame.locator('[data-line="20"] h1, h1[data-line="20"]');
+    await heading.waitFor();
+    await heading.click();
     const editor = frame.getByRole('textbox', { name: 'Edit line 20' });
     assert.equal(await editor.inputValue(), "'<h1>Introduction</h1>");
-    assert.equal(await frame.locator('h1[data-line="24"]').count(), 1);
+    assert.equal(await frame.locator('[data-line="24"] h1, h1[data-line="24"]').count(), 1);
   } finally {
     await browser.close();
   }
@@ -984,6 +1491,59 @@ test('outline navigates and the variables pane lists definitions', { timeout: 60
     const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
     await nav.getByRole('button', { name: 'Area', exact: true }).click();
     await frame.locator('h2.flash', { hasText: 'Area' }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('places blank lines and their editors in worksheet order', { timeout: 60000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage();
+    page.on('dialog', dialog => dialog.accept());
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    await page.getByRole('button', { name: 'New .cpd' }).click();
+    const frame = page.frameLocator('iframe[title="Rendered worksheet"]');
+    let editor = frame.getByRole('textbox', { name: 'Edit line 1' });
+    for (const [index, text] of ["'First line entered", "'Second line entered", "'This is the third line"].entries()) {
+      await editor.fill(text);
+      await editor.press('Enter');
+      editor = frame.getByRole('textbox', { name: `Edit line ${index + 2}` });
+      await editor.waitFor();
+    }
+    await frame.getByText('This is the third line', { exact: true }).waitFor();
+    assert.equal(await frame.locator('.hidden-head, .hidden-line').count(), 0);
+    assert.equal(await editor.evaluate(node => node.closest('#rows') !== null), true);
+    assert.ok((await editor.boundingBox()).y > (await frame.getByText('This is the third line', { exact: true }).boundingBox()).y);
+    await editor.fill("'Fourth line");
+    assert.equal(await editor.evaluate(node => node.closest('#rows') !== null), true);
+
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
+    const source = page.getByRole('textbox', { name: 'Worksheet source' });
+    await source.fill("'Before\n\n'After");
+    await source.blur();
+    await frame.getByText('After', { exact: true }).waitFor();
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('focused-rendered');
+    await frame.locator('#rows [data-line="2"]').click();
+    editor = frame.getByRole('textbox', { name: 'Edit line 2' });
+    const before = await frame.getByText('Before', { exact: true }).boundingBox();
+    const middle = await editor.boundingBox();
+    const after = await frame.getByText('After', { exact: true }).boundingBox();
+    assert.ok(before.y < middle.y && middle.y < after.y);
+    assert.equal(await frame.locator('.hidden-head, .hidden-line').count(), 0);
+
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
+    await source.fill("'<div id=\"box\">\n'<p>First</p>\n\n'<p>Last</p>\n'</div>");
+    await source.blur();
+    await frame.locator('#box').getByText('Last', { exact: true }).waitFor();
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('focused-rendered');
+    await frame.locator('#box [data-line="3"]').click();
+    editor = frame.getByRole('textbox', { name: 'Edit line 3' });
+    assert.equal(await editor.evaluate(node => node.closest('#box') !== null), true);
+    const first = await frame.getByText('First', { exact: true }).boundingBox();
+    const nestedMiddle = await editor.boundingBox();
+    const last = await frame.getByText('Last', { exact: true }).boundingBox();
+    assert.ok(first.y < nestedMiddle.y && nestedMiddle.y < last.y);
   } finally {
     await browser.close();
   }

@@ -94,7 +94,7 @@
           >{{ t('Save values') }}</button>
         </div>
         <div class="tab-actions" role="toolbar" aria-label="Editor actions">
-          <a v-if="!isDesktop" href="/wysiwyg.html" target="_blank" rel="noopener" title="Open the experimental WYSIWYG editor">WYSIWYG</a>
+          <a v-if="!isDesktop" href="/wysiwyg.html" title="Open the experimental WYSIWYG editor" @click.prevent="onWysiwygRequest?.()">WYSIWYG</a>
           <button
             class="icon"
             @click="onRunPreview"
@@ -944,6 +944,7 @@ const onSplitRequest = ref<(() => void) | null>(null)
 const onCloseGroupRequest = ref<((groupId: string) => void) | null>(null)
 const onGroupFocusRequest = ref<((groupId: string) => void) | null>(null)
 const onRunRequest = ref<(() => void) | null>(null)
+const onWysiwygRequest = ref<(() => void) | null>(null)
 
 function onRunPreview(): void {
   onRunRequest.value?.()
@@ -2558,6 +2559,7 @@ defineExpose({
   onCloseGroupRequest,
   onGroupFocusRequest,
   onRunRequest,
+  onWysiwygRequest,
   // panels / preview
   toggleSidebar,
   showSidebar,

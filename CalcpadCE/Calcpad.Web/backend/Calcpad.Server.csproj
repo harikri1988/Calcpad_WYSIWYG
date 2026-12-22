@@ -7,6 +7,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>Calcpad.Server</AssemblyName>
     <RootNamespace>Calcpad.Server</RootNamespace>
+    <ApplicationIcon>..\..\..\Calcpad-WYSIWYG-Icon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <!-- Workaround for NETSDK1226 on Linux with .NET 10 preview -->

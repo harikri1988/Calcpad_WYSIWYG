@@ -34,7 +34,7 @@ The server listens on `127.0.0.1` only. Windows SmartScreen may warn about the u
 ## What's new: the WYSIWYG editor
 
 ### Edit the rendered worksheet directly
-Worksheets show as finished, typeset output, with units, fractions, plots and styling. Select any row to edit just that line's source.
+Worksheets show as typeset output, with units, fractions, plots and styling. Select a source-linked row to edit its source; unanchored text is editable in the worksheet or Full code.
 
 ![Editing a single row](docs/images/03-edit-row.png)
 
@@ -49,12 +49,12 @@ Suggestions cover functions, `$Plot`/`$Root` style methods, macros, variables an
 ![Autocomplete](docs/images/05-autocomplete.png)
 
 ### Real-world, multi-file worksheets
-Nested `#include` / `#read` files, local images, tables and custom CSS render together. Lines that print nothing (`#hide`, `#def`, includes) are shown in gray in Working mode. The left pane shows a heading **outline** and a **variables** list (click to jump). The right pane is a **file browser**.
+Nested `#include` / `#read` files, local images, tables and custom CSS render together. Lines that print nothing (`#hide`, `#def`, includes) are shown in their worksheet positions. The left pane shows a heading **outline** and a **variables** list (click to jump). The right pane is a **file browser**.
 
 ![Nested worksheet](docs/images/07-nested.png)
 
 ### More features
-- **Display mode**: Default groups adjacent hidden lines into expandable sections; Working shows them in gray; Full code edits the numbered source; and Report shows print output without hidden lines. Rendered rows also show source line numbers. Explicit page breaks are marked in editable views; enable **Page view** in Report for actual PDF pagination.
+- **Display mode**: Default groups adjacent hidden lines into expandable sections; Working shows them in gray, in their worksheet positions. Blank lines remain visible. Full code shows numbered source alongside rendered output, with optional line wrapping; and Report shows print output without hidden lines. Rendered rows also show source line numbers. Explicit page breaks are marked in editable views; enable **Page view** in Report for actual PDF pagination.
 - **Auto contents**: add a contents page with estimated page numbers for headings up to level 3. Estimates may differ slightly from the final PDF pagination.
 - **Equation style**: Choose Worksheet to retain worksheet-specific formatting, or Classic Calcpad for the original-style variables, units and math fonts. The choice also applies to PDF export.
 - **Export to PDF**: download a printable PDF of the current worksheet. A local Chromium-family browser is required.
@@ -63,7 +63,7 @@ Nested `#include` / `#read` files, local images, tables and custom CSS render to
 - **Editing keys**: Ctrl+G toggles Latin/Greek, and Ctrl+B / Ctrl+I give bold and italic. Enter moves to the next line, and Shift+Enter inserts a newline. Block openers such as `#if` and `#for` auto-insert their `#end`.
 - **Native file handling** (Windows): Open, Save (Ctrl+S), Save As and Insert image use real file dialogs. Relative includes and images resolve against the opened file.
 - **Download a copy** of the `.cpd` at any time.
-- **Standard editor**: the classic Monaco-based Calcpad web editor is still available through the "Standard editor" link.
+- **Standard editor**: switch to the classic Monaco-based editor and back with the current worksheet and unsaved edits intact.
 
 > The WYSIWYG view is **experimental**. Remote images and worksheet scripts are blocked, and script-driven interactive macros are unavailable. Unsaved changes are lost on reload, so save or download first. See [docs/local-testing.md](docs/local-testing.md).
 
@@ -87,7 +87,7 @@ dotnet publish CalcpadCE\Calcpad.Web\backend\Calcpad.Server.csproj -c Release -r
 cd CalcpadCE\Calcpad.Web\frontend\calcpad-web; npm ci; npm run build
 ```
 
-Copy `dist\` to `web\` next to `server\` and add a launcher that sets `CALCPAD_WEB_ROOT` to that `web` folder. The server then serves the editor itself. See [docs/local-testing.md](docs/local-testing.md) for developer workflows.
+Copy `dist\` to `web\` next to `server\` and add a launcher that sets `CALCPAD_WEB_ROOT` to that `web` folder. The server then serves the editor itself. The WYSIWYG tab and Windows server executable use the supplied application icon. See [docs/local-testing.md](docs/local-testing.md) for developer workflows.
 
 ## Licence
 

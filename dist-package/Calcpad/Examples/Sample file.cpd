@@ -1,0 +1,18 @@
+'<h1>Introduction</h1>
+'This is a sample text.
+
+'<h2>Background</h2>
+'Client wishes for a box.
+'Length of box,'L_box = ?{3}m
+'Width of box,'B_box = ?{6}m
+'Height of box,'h_box = ?{3}m
+'<hr>
+'<h2>Area</h2>
+"Plan area"
+'Floor area of box,'A_floor = L_box*B_box
+"Wall area"
+'Total wall area,'A_walls = 2*(L_box + B_box)*h_box
+"Roof area"
+'Total roof area,'A_roof = A_floor
+
+'Floor area in a different unit,'A_floor|mm^2:E2
