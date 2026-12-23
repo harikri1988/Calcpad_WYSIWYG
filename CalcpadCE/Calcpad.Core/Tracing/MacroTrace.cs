@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Calcpad.Core
 {
@@ -17,6 +18,28 @@ namespace Calcpad.Core
         public List<MacroTraceDefinition> Macros { get; } = [];
         public List<MacroTraceInclude> Includes { get; } = [];
         public List<MacroTraceError> Errors { get; } = [];
+
+        /// <summary>
+        /// Static expanded-line projection. Rejected lines and include directives are not assigned
+        /// identities; repeated macro calls keep distinct sequential numbers.
+        /// </summary>
+        public IReadOnlyList<MacroTraceExpandedLine> ExpandedLines
+        {
+            get
+            {
+                var result = new List<MacroTraceExpandedLine>();
+                foreach (var output in OutputLines.Where(o => o.OutputLine > 0))
+                {
+                    result.Add(new()
+                    {
+                        Number = result.Count + 1,
+                        Text = output.Text,
+                        Origin = GetOrigin(output)
+                    });
+                }
+                return result;
+            }
+        }
 
         /// <summary>False when parsing stopped before the end of the document.</summary>
         public bool IsComplete { get; internal set; }
@@ -43,6 +66,96 @@ namespace Calcpad.Core
             column = hi < 0 ? -1 : offset - SourceLines[hi].Offset;
             return offset >= 0 && hi >= 0 && column < SourceLines[hi].Text.Length;
         }
+
+        private MacroTraceOrigin GetOrigin(MacroTraceOutputLine output)
+        {
+            if (output.ExpandedMacros is not { Count: > 0 })
+            {
+                if (output.SourceIndex >= 0 && output.SourceIndex < SourceLines.Count)
+                    return new()
+                    {
+                        Kind = MacroTraceOriginKind.Source,
+                        Primary = GetLocation(output.SourceIndex),
+                        Candidates = []
+                    };
+
+                return Unavailable("The expanded line has no verified source origin");
+            }
+
+            if (output.SourceOffsets is null)
+                return Unavailable("Character origins are unavailable because macro tracing is disabled");
+
+            var located = new HashSet<int>();
+            foreach (var offset in output.SourceOffsets)
+            {
+                if (TryLocate(offset, out var sourceIndex, out _) && sourceIndex >= 0)
+                    located.Add(sourceIndex);
+            }
+
+            var callSite = output.SourceIndex >= 0 && output.SourceIndex < SourceLines.Count
+                ? GetLocation(output.SourceIndex)
+                : null;
+            var definitionIndexes = output.MacroCalls?
+                .Select(call => call.DefinitionSourceIndex)
+                .Where(index => index >= 0 && index < SourceLines.Count)
+                .Distinct()
+                .ToArray() ?? [];
+
+            var candidates = located
+                .Concat(definitionIndexes)
+                .Distinct()
+                .Select(GetLocation)
+                .ToList();
+
+            if (located.Count > 1 || output.SourceOffsets.Any(offset => offset < 0))
+            {
+                return new()
+                {
+                    Kind = MacroTraceOriginKind.Ambiguous,
+                    CallSite = callSite,
+                    Candidates = candidates,
+                    Reason = "Macro body and argument or generated characters have mixed origins"
+                };
+            }
+
+            if (located.Count == 1)
+            {
+                var primaryIndex = located.First();
+                if (primaryIndex == output.SourceIndex && definitionIndexes.Length > 0)
+                    primaryIndex = definitionIndexes[0];
+                return new()
+                {
+                    Kind = MacroTraceOriginKind.Macro,
+                    Primary = GetLocation(primaryIndex),
+                    CallSite = callSite,
+                    Candidates = candidates.Count > 0 ? candidates : []
+                };
+            }
+
+            return Unavailable("Generated or default text has no verified source origin");
+        }
+
+        private MacroTraceLocation GetLocation(int sourceIndex)
+        {
+            if (sourceIndex < 0 || sourceIndex >= SourceLines.Count)
+                return null;
+
+            var source = SourceLines[sourceIndex];
+            return new()
+            {
+                SourceIndex = sourceIndex,
+                File = source.File,
+                Line = source.File is null ? source.RootLine : source.FileLine + 1,
+                Column = source.Text.Length == 0 ? 1 : 1
+            };
+        }
+
+        private static MacroTraceOrigin Unavailable(string reason) => new()
+        {
+            Kind = MacroTraceOriginKind.Unavailable,
+            Reason = reason,
+            Candidates = []
+        };
     }
 
     /// <param name="RootLine">1-based line in the root document; included lines carry their #include's line.</param>
@@ -68,6 +181,9 @@ namespace Calcpad.Core
         /// no macro was expanded or <see cref="MacroParser.Debug"/> is off.
         /// </summary>
         public IReadOnlyList<int> SourceOffsets { get; init; }
+
+        /// <summary>Macro definitions and call sites that produced this output line.</summary>
+        public IReadOnlyList<MacroTraceMacroCall> MacroCalls { get; init; }
 
         public int ContentIndex { get; init; }
         public int ContentCount { get; init; } = 1;
@@ -96,6 +212,47 @@ namespace Calcpad.Core
 
     /// <param name="Name">The path as written, with path tokens expanded.</param>
     public readonly record struct MacroTraceInclude(string Path, string Name, int RootLine);
+
+    public enum MacroTraceOriginKind
+    {
+        Source,
+        Macro,
+        Ambiguous,
+        Unavailable
+    }
+
+    public sealed class MacroTraceExpandedLine
+    {
+        public int Number { get; init; }
+        public string Text { get; init; }
+        public MacroTraceOrigin Origin { get; init; }
+    }
+
+    public sealed class MacroTraceOrigin
+    {
+        public MacroTraceOriginKind Kind { get; init; }
+        public MacroTraceLocation Primary { get; init; }
+        public MacroTraceLocation CallSite { get; init; }
+        public IReadOnlyList<MacroTraceLocation> Candidates { get; init; } = [];
+        public string Reason { get; init; }
+    }
+
+    public sealed class MacroTraceLocation
+    {
+        public string File { get; init; }
+        public int Line { get; init; }
+        public int? Column { get; init; } = 1;
+
+        /// <summary>Core trace source index. Never serialized as an editable file identity.</summary>
+        public int SourceIndex { get; init; }
+    }
+
+    public sealed class MacroTraceMacroCall
+    {
+        public string Name { get; init; }
+        public int DefinitionSourceIndex { get; init; }
+        public int CallSiteSourceIndex { get; init; }
+    }
 
     /// <param name="Start">Offset for <see cref="MacroTrace.TryLocate"/> where the error starts, or -1 for the whole line.</param>
     /// <param name="End">Offset past the error's last character, or -1.</param>

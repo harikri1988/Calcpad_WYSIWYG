@@ -71,7 +71,35 @@
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-else-if="state.evaluating" class="status" role="status">{{ awaitingCommit ? 'Editing; calculation paused' : 'Calculating…' }}</p>
     <p v-else class="status" role="status">Ready</p>
+    <p v-if="acceptedWysiwyg?.completeness === 'incomplete'" class="error" role="alert">Source mapping is incomplete; open an original source tab to edit. {{ acceptedWysiwyg.diagnostics.map(item => item.message).join(' ') }}</p>
     <p v-if="showCode && highlightError" class="error" role="alert">{{ highlightError }}</p>
+    <nav v-if="sourceTabs.length" class="source-tab-strip" aria-label="Source documents">
+      <button type="button" :class="{ active: !physicalSourceViewVisible }" @click="showExpandedSource">Expanded code</button>
+      <button type="button" @click="worksheet.evaluate()">Recalculate</button>
+      <button
+        v-for="tab in sourceTabs"
+        :key="tab.id"
+        type="button"
+        :class="{ active: physicalSourceViewVisible && activeSourceTab?.id === tab.id }"
+        :aria-selected="physicalSourceViewVisible && activeSourceTab?.id === tab.id"
+        :title="tab.path || tab.title"
+        @click="activateSourceTab(tab.id)"
+      >
+        {{ tab.title }}<span v-if="tab.source !== tab.savedSource" title="Unsaved changes"> ●</span>
+        <span
+          v-if="tab.path"
+          class="source-tab-close"
+          role="button"
+          tabindex="0"
+          aria-label="Close source tab"
+          @click.stop="closeSourceTab(tab.id)"
+          @keydown.enter.stop.prevent="closeSourceTab(tab.id)"
+        >×</span>
+      </button>
+      <button v-if="selectedExpandedOrigin?.kind === 'macro'" type="button" class="source-navigation" @click="navigateSelectedExpanded('primary')">Macro definition</button>
+      <button v-if="selectedExpandedOrigin?.callSite" type="button" class="source-navigation" @click="navigateSelectedExpanded('callSite')">Macro call</button>
+      <button v-if="selectedExpandedOrigin?.kind === 'ambiguous'" type="button" class="source-navigation" @click="navigateSelectedCandidates">Candidates</button>
+    </nav>
     <div class="body">
       <aside v-if="leftOpen" class="side" aria-label="Document pane">
         <div class="pane-head">
@@ -101,24 +129,59 @@
         </section>
       </aside>
       <button v-else type="button" class="rail" title="Expand left pane" aria-label="Expand left pane" @click="togglePane('left')">Outline · Variables</button>
-      <div v-show="showCode" class="source-view" :class="{ 'source-wrapped': !unwrappedCode }">
-        <div ref="sourceGutter" class="source-gutter" aria-hidden="true">
-          <div v-for="(_, index) in state.lines" :key="index" :style="!unwrappedCode && lineHeights[index] ? { height: `${lineHeights[index]}px` } : undefined">{{ index + 1 }}</div>
+      <div v-if="showCode && physicalSourceViewVisible && activeSourceTab" class="source-view physical-source-view">
+        <div ref="physicalSourceGutter" class="source-gutter" aria-hidden="true">
+          <div v-for="line in physicalSourceLines" :key="line.number" :class="{ 'active-source-line': line.number === physicalSourceLine }">{{ line.number }}</div>
+        </div>
+        <div class="physical-source-stack">
+          <div class="physical-source-current-line" aria-hidden="true" :style="physicalSourceCurrentLineStyle"></div>
+          <pre ref="physicalSourceHighlight" class="source-highlight physical-source-highlight" aria-hidden="true" v-html="physicalHighlightedSource"></pre>
+          <textarea
+            ref="physicalSourceEditor"
+            class="source-editor physical-source-editor"
+            :aria-label="`Original source: ${activeSourceTab.title}`"
+            spellcheck="false"
+            wrap="off"
+            :value="activeSourceTab.source"
+            @input="updateActiveSource"
+            @select="rememberActiveSourceSelection"
+            @click="updatePhysicalSourceCursor"
+            @keyup="updatePhysicalSourceCursor"
+            @scroll="syncPhysicalSourceScroll"
+          ></textarea>
+        </div>
+      </div>
+      <div v-else v-show="showCode" class="source-view" :class="{ 'source-wrapped': !unwrappedCode }">
+        <div ref="sourceGutter" class="source-gutter">
+          <div
+            v-for="line in expandedProjectionLines"
+            :key="line.number"
+            role="button"
+            tabindex="0"
+            :class="{ 'active-source-line': line.number === expandedSourceLine }"
+            :title="`Expanded line ${line.number}: navigate to original source`"
+            :style="!unwrappedCode && lineHeights[line.number - 1] ? { height: `${lineHeights[line.number - 1]}px` } : undefined"
+            @click="navigateExpandedLine(line.number)"
+            @keydown.enter.prevent="navigateExpandedLine(line.number)"
+          >{{ line.number }}</div>
         </div>
         <div class="source-editor-stack">
-          <div v-if="!unwrappedCode" ref="sourceMirror" class="source-mirror" aria-hidden="true" :style="{ width: `${sourceWidth}px` }"><div v-for="(line, index) in state.lines" :key="index">{{ line.text || ' ' }}</div></div>
+          <div v-if="!unwrappedCode" ref="sourceMirror" class="source-mirror" aria-hidden="true" :style="{ width: `${sourceWidth}px` }"><div v-for="line in expandedProjectionLines" :key="line.number">{{ line.text || ' ' }}</div></div>
+          <div class="source-current-line" aria-hidden="true" :style="expandedSourceCurrentLineStyle"></div>
           <pre ref="sourceHighlight" class="source-highlight" aria-hidden="true" :style="!unwrappedCode ? { width: `${sourceWidth}px` } : undefined" v-html="highlightedSource"></pre>
           <textarea
             ref="sourceEditor"
             class="source-editor"
             aria-label="Worksheet source"
             spellcheck="false"
+            readonly
             :wrap="unwrappedCode ? 'off' : 'soft'"
-            :value="textareaText(state.source)"
-            @input="editAll"
+            :value="expandedCodeText"
+            @select="updateExpandedSourceCursor"
+            @click="updateExpandedSourceCursor"
+            @keyup="updateExpandedSourceCursor"
+            @focus="updateExpandedSourceCursor"
             @scroll="syncSourceScroll"
-            @select="rememberSelection"
-            @blur="commitAll"
           ></textarea>
         </div>
       </div>
@@ -165,22 +228,69 @@ import { relativePath, snippetCompletions, STOP, type CompletionItem, type Snipp
 import { PresentationController } from '@wysiwyg/presentation';
 import { applyTextareaEdit, highlightSourceHtml, matchLineEndings, sourceOffset, textareaOffset, textareaText, type HighlightToken } from '@wysiwyg/source-textarea';
 import { WorksheetController, type WorksheetState } from '@wysiwyg/worksheet';
-import type { DisplayMode, EvaluationClient, RenderBlock, RenderContainer } from '@wysiwyg/protocol';
+import type { DisplayMode, EvaluationClient, RenderBlock, RenderContainer, SourceLocation, SourceTab, WysiwygResponse } from '@wysiwyg/protocol';
+import { projectExpandedResponse, type ExpandedProjection } from '@wysiwyg/expanded-projection';
+import { SourceTabStore, resolveExpandedNavigation, sourceOffsetForLine, canInlineEdit, canonicalSourcePath } from '@wysiwyg/source-tabs';
 
 const frame = ref<HTMLIFrameElement>();
 const sourceEditor = ref<HTMLTextAreaElement>();
 const sourceGutter = ref<HTMLElement>();
 const sourceHighlight = ref<HTMLElement>();
 const sourceMirror = ref<HTMLElement>();
+const physicalSourceEditor = ref<HTMLTextAreaElement>();
+const physicalSourceGutter = ref<HTMLElement>();
+const physicalSourceHighlight = ref<HTMLElement>();
+const physicalSourceScrollTop = ref(0);
+const physicalSourceLine = ref(1);
+const expandedSourceScrollTop = ref(0);
+const expandedSourceLine = ref(1);
 const sourceWidth = ref(0);
 const lineHeights = ref<number[]>([]);
 const highlightedSource = ref('');
+const physicalHighlightedSource = ref('');
 const highlightError = ref('');
+const expandedProjection = shallowRef<ExpandedProjection | null>(null);
+const expandedCodeText = computed(() => expandedProjection.value?.text ?? '');
+const expandedProjectionLines = computed(() => expandedProjection.value?.lines ?? []);
+const sourceTabStore = new SourceTabStore();
+const sourceTabs = ref<readonly SourceTab[]>([]);
+const activeSourceTab = ref<SourceTab | null>(null);
+const physicalSourceViewVisible = ref(false);
+const physicalSourceLines = computed(() => {
+  const source = activeSourceTab.value?.source ?? '';
+  return source.split(/\r\n|\r|\n/).map((_, index) => ({ number: index + 1 }));
+});
+const physicalSourceCurrentLineStyle = computed(() => {
+  const editor = physicalSourceEditor.value;
+  const measuredLineHeight = editor ? Number.parseFloat(getComputedStyle(editor).lineHeight) : 21.7;
+  const lineHeight = Number.isFinite(measuredLineHeight) ? measuredLineHeight : 21.7;
+  const top = 24 + (physicalSourceLine.value - 1) * lineHeight - physicalSourceScrollTop.value;
+  return { top: `${top}px`, height: `${lineHeight}px` };
+});
+const expandedSourceCurrentLineStyle = computed(() => {
+  const editor = sourceEditor.value;
+  const measured = editor ? Number.parseFloat(getComputedStyle(editor).lineHeight) : 21.7;
+  const lineHeight = Number.isFinite(measured) ? measured : 21.7;
+  const index = expandedSourceLine.value - 1;
+  const heights = unwrappedCode.value ? [] : lineHeights.value;
+  const top = 24 + heights.slice(0, index).reduce((sum, height) => sum + height, 0)
+    + Math.max(0, index - heights.length) * lineHeight - expandedSourceScrollTop.value;
+  return { top: `${top}px`, height: `${heights[index] ?? lineHeight}px` };
+});
+const acceptedWysiwyg = shallowRef<WysiwygResponse | null>(null);
+const selectedExpandedLine = ref<number | null>(null);
+const selectedExpandedOrigin = computed(() => {
+  if (selectedExpandedLine.value === null) return null;
+  return acceptedWysiwyg.value?.expandedLines.find(line => line.number === selectedExpandedLine.value)?.origin ?? null;
+});
 const error = ref('');
 const switchError = ref('');
 const opening = ref(false);
 const filename = ref('Untitled.cpd');
-const presentation = new PresentationController();
+const requestedMode = new URLSearchParams(window.location.search).get('mode');
+const initialMode: DisplayMode = requestedMode === 'source-all' || requestedMode === 'focused-rendered'
+  || requestedMode === 'default' || requestedMode === 'report' ? requestedMode : 'default';
+const presentation = new PresentationController({ initialMode });
 const displayMode = ref<DisplayMode>(presentation.snapshot().mode);
 type EquationStyle = 'worksheet' | 'classic';
 const equationStyleKey = 'calcpad.wysiwyg.equation-style';
@@ -211,14 +321,16 @@ let lineEdit: { session: string; start: number; end: number } | undefined;
 let lastEditAck: { session: string; sequence: number } | undefined;
 const handoff = takeEditorHandoff('wysiwyg');
 const currentFile = ref<string | undefined>(handoff?.filePath ?? undefined);
+const currentFileRevision = ref<string | null>(null);
 let lastBlocks: readonly RenderBlock[] = [];
 let lastStyles: string[] = [];
 let evaluatedLines = new Map<string, string>();
 let evaluatedStyles: { version: number; css: string[] } | undefined;
 let worksheet: WorksheetController;
 
-const templateCss = /<style>([\s\S]*?)<\/style>/i.exec(engineTemplate)?.[1];
-if (!templateCss) throw new Error('Calcpad preview styles are missing.');
+const templateStyle = /<style>([\s\S]*?)<\/style>/i.exec(engineTemplate)?.[1];
+if (!templateStyle) throw new Error('Calcpad preview styles are missing.');
+const templateCss: string = templateStyle;
 const frameHtml = frameTemplate.replace('/* CALCPAD_RENDER_CSS */', templateCss);
 
 DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
@@ -231,12 +343,21 @@ DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
 
 function anchorSvg(html: string): string {
   let sourceLine: string | undefined;
+  let expandedLine: string | undefined;
+  let evaluationId: string | undefined;
   // Macro output may put its last anchor inside an HTML comment before an unanchored SVG.
   return html.replace(/<!--[\s\S]*?(?:-->|--!>)|<(?:[^>"']|"[^"]*"|'[^']*')*>/g, token => {
     const anchors = [...token.matchAll(/\bdata-source-line\s*=\s*"(\d+)"/gi)];
-    if (anchors.length) sourceLine = anchors[anchors.length - 1][1];
-    if (/^<svg\b/i.test(token) && anchors.length === 0 && sourceLine)
-      return token.replace(/^<svg\b/i, `$& data-source-line="${sourceLine}"`);
+    if (anchors.length) {
+      sourceLine = anchors[anchors.length - 1][1];
+      expandedLine = /\bdata-expanded-line\s*=\s*"(\d+)"/i.exec(token)?.[1];
+      evaluationId = /\bdata-evaluation-id\s*=\s*"([^"]+)"/i.exec(token)?.[1];
+    }
+    if (/^<svg\b/i.test(token) && anchors.length === 0 && sourceLine) {
+      const expanded = expandedLine && evaluationId
+        ? ` data-expanded-line="${expandedLine}" data-evaluation-id="${evaluationId}"` : '';
+      return token.replace(/^<svg\b/i, `$& data-source-line="${sourceLine}"${expanded}`);
+    }
     return token;
   });
 }
@@ -245,20 +366,37 @@ const client: EvaluationClient = {
   async evaluate(source, version, signal) {
     const lines = worksheet.snapshot().lines;
     if (!source.trim()) {
+      acceptedWysiwyg.value = null;
+      expandedProjection.value = null;
       evaluatedStyles = { version, css: [] };
       error.value = '';
       return { documentVersion: version, blocks: [], diagnostics: [] };
     }
     try {
       const base = import.meta.env.VITE_SERVER_URL || window.location.origin;
-      const response = await fetch(`${base}/api/calcpad/convert`, {
+      const response = await fetch(`${base}/api/calcpad/wysiwyg/evaluate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: source, sourceFilePath: currentFile.value, includeLineAnchors: true, inlineLocalImages: true }),
+        body: JSON.stringify({
+          content: source,
+          sourceFilePath: currentFile.value,
+          documentVersion: version,
+          includeLineAnchors: true,
+          inlineLocalImages: true,
+        }),
         signal,
       });
       if (!response.ok) throw new Error(await response.text() || `Calcpad server returned ${response.status}.`);
-      const html = await response.text();
+      const data = await response.json();
+      const projection = projectExpandedResponse(data);
+      if (!projection) throw new Error('The Calcpad server returned an invalid WYSIWYG response.');
+      if (projection.documentVersion !== version) throw new Error('A stale WYSIWYG response was discarded.');
+      const wysiwyg = data as WysiwygResponse;
+      const html = wysiwyg.html;
+      if (worksheet.snapshot().documentVersion === version && !signal.aborted) {
+        expandedProjection.value = projection;
+        acceptedWysiwyg.value = wysiwyg;
+      }
       const tocOptions = worksheetTocOptions(html);
       const clean = DOMPurify.sanitize(anchorSvg(html), {
         WHOLE_DOCUMENT: true,
@@ -307,6 +445,36 @@ const client: EvaluationClient = {
       }
       function collect(element: Element, ancestors: readonly RenderContainer[] = []) {
         if (element.tagName.toLowerCase() === 'style') return;
+        if (element.hasAttribute('data-expanded-line')) {
+          const expandedLine = Number(element.getAttribute('data-expanded-line'));
+          const anchorEvaluationId = element.getAttribute('data-evaluation-id');
+          if (anchorEvaluationId === wysiwyg.evaluationId
+            && Number.isInteger(expandedLine)
+            && expandedLine >= 1
+            && expandedLine <= wysiwyg.expandedLines.length
+            && wysiwyg.completeness === 'complete') {
+            if ([...element.querySelectorAll('[data-expanded-line]')].some(child =>
+              child.getAttribute('data-expanded-line') !== String(expandedLine))) {
+              const path = [...ancestors, containerFor(element)];
+              collectChildren(element, path);
+              return;
+            }
+            const sourceNumber = Number(element.getAttribute('data-source-line'));
+            const fallback = Number.isInteger(sourceNumber) ? lines[sourceNumber - 1] : undefined;
+            owner = fallback?.id ?? owner ?? lines[0]?.id;
+            if (owner) {
+              blocks.push({
+                lineId: owner,
+                html: element.outerHTML,
+                containers: ancestors,
+                status: element.classList.contains('err') ? 'error' : 'ok',
+                evaluationId: wysiwyg.evaluationId,
+                expandedLine,
+              });
+              return;
+            }
+          }
+        }
         if (element.hasAttribute('data-source-line')) {
           const number = Number(element.getAttribute('data-source-line'));
           const line = Number.isInteger(number) ? lines[number - 1] : undefined;
@@ -387,7 +555,7 @@ const client: EvaluationClient = {
         evaluatedStyles = { version, css };
         error.value = '';
       }
-      return { documentVersion: version, blocks, diagnostics: [] };
+      return { documentVersion: version, blocks, diagnostics: [], wysiwygResponse: wysiwyg };
     } catch (cause) {
       if (!signal.aborted && worksheet.snapshot().documentVersion === version) {
         error.value = `Unable to calculate: ${cause instanceof Error ? cause.message : String(cause)}`;
@@ -436,9 +604,9 @@ function frameRows() {
     }
   }
   const byStart = new Map(ranges.map(range => [range.start, range.end]));
-  const rows: Array<{ id: string; text: string; html: string; parts: Array<{ html: string; text?: string; containers: readonly RenderContainer[]; order: number; lineNumber: number }>;
+  const rows: Array<{ id: string; text: string; html: string; parts: Array<{ html: string; text?: string; containers: readonly RenderContainer[]; order: number; lineNumber: number; evaluationId?: string; expandedLine?: number; navigateSource?: boolean; lineLabel?: number | null }>;
     start: number; end: number; lineNumber: number; control: boolean; table: boolean;
-    evaluated: boolean; rawText: boolean; htmlDirective: boolean;
+    evaluated: boolean; rawText: boolean; htmlDirective: boolean; evaluationId?: string; expandedLine?: number;
     cells?: Record<number, string[]>; hiddenLines?: Array<{ number: number; text: string }> }> = [];
   let insideHtml = false;
   const rawHtmlLines = current.lines.map(line => {
@@ -478,7 +646,15 @@ function frameRows() {
     if (index !== undefined && (!controlDirectives.has(block.lineId) || block.status === 'error')) {
       rows[index].html += block.html;
       rows[index].parts.push({ html: block.html, text: block.text, containers: block.containers ?? [], order,
-        lineNumber: lineNumbers.get(block.lineId)! });
+        lineNumber: lineNumbers.get(block.lineId)!,
+        evaluationId: block.evaluationId,
+        expandedLine: block.expandedLine,
+        navigateSource: block.expandedLine !== undefined && !isDirectRootBlock(block),
+        lineLabel: showCode.value && physicalSourceViewVisible.value ? physicalLineLabel(block) : block.expandedLine });
+      if (block.expandedLine !== undefined) {
+        rows[index].evaluationId = block.evaluationId;
+        rows[index].expandedLine = block.expandedLine;
+      }
     }
   }
   const outputLines = new Set(blocks.filter(block => !controlDirectives.has(block.lineId) || block.status === 'error').map(block => block.lineId));
@@ -603,8 +779,277 @@ async function loadVariables(source: string) {
   }
 }
 
+function syncSourceTabs() {
+  sourceTabs.value = sourceTabStore.getTabs();
+  activeSourceTab.value = sourceTabStore.getActive();
+}
+
+function openRootSourceTab() {
+  sourceTabStore.openRoot(state.value.source, currentFile.value ?? null, filename.value, currentFileRevision.value);
+  syncSourceTabs();
+}
+
+function activateSourceTab(id: string) {
+  sourceTabStore.activate(id);
+  syncSourceTabs();
+  physicalSourceViewVisible.value = true;
+  if (activeSourceTab.value?.path && activeSourceTab.value.path !== currentFile.value) {
+    void nextTick(() => {
+      const line = activeSourceTab.value?.selection.start;
+      if (line !== undefined && activeSourceTab.value) {
+        const offset = textareaOffset(activeSourceTab.value.source, line);
+        physicalSourceEditor.value?.setSelectionRange(offset, offset);
+      }
+      physicalSourceEditor.value?.focus();
+      updatePhysicalSourceCursor();
+    });
+  }
+}
+
+function revealPhysicalSourceLine(line: number, column = 1) {
+  const tab = activeSourceTab.value;
+  if (!tab || !sourceTabStore.setSelection(tab.id, line, column)) return false;
+  syncSourceTabs();
+  physicalSourceViewVisible.value = true;
+  displayMode.value = 'source-all';
+  presentation.setMode('source-all');
+  void nextTick(() => {
+    const current = activeSourceTab.value;
+    if (!current) return;
+    const editor = physicalSourceEditor.value;
+    if (!editor) return;
+    const offset = textareaOffset(current.source, current.selection.start);
+    editor.focus();
+    editor.setSelectionRange(offset, offset);
+    const lineHeight = Number.parseFloat(getComputedStyle(editor).lineHeight);
+    const height = Number.isFinite(lineHeight) ? lineHeight : 21.7;
+    editor.scrollTop = Math.max(0, (line - 1) * height - editor.clientHeight / 2 + height / 2);
+    syncPhysicalSourceScroll();
+    updatePhysicalSourceCursor(editor);
+  });
+  return true;
+}
+
+function showExpandedSource() {
+  physicalSourceViewVisible.value = false;
+  displayMode.value = 'source-all';
+  presentation.setMode('source-all');
+  void nextTick(updateSourceLayout);
+}
+
+function closeSourceTab(id: string) {
+  if (sourceTabStore.isDirty(id) && !window.confirm('Close this source tab and discard its unsaved changes?')) return;
+  sourceTabStore.close(id);
+  syncSourceTabs();
+  if (!activeSourceTab.value) physicalSourceViewVisible.value = false;
+}
+
+function updateActiveSource(event: Event) {
+  const tab = activeSourceTab.value;
+  if (!tab) return;
+  const input = event.target as HTMLTextAreaElement;
+  updatePhysicalSourceCursor(input);
+  const edit = applyTextareaEdit(tab.source, input.value, {
+    start: input.selectionStart, end: input.selectionEnd,
+  });
+  sourceTabStore.updateSource(tab.id, edit.source, edit.selection);
+  syncSourceTabs();
+  activeSourceTab.value = sourceTabStore.getActive();
+  if (!tab.path || tab.path === currentFile.value) {
+    worksheet.replaceSource(edit.source, { evaluate: true });
+  }
+}
+
+function rememberActiveSourceSelection(event: Event) {
+  const tab = activeSourceTab.value;
+  const editor = event.target as HTMLTextAreaElement;
+  if (!tab) return;
+  updatePhysicalSourceCursor(editor);
+  sourceTabStore.updateSource(tab.id, tab.source, {
+    start: sourceOffset(tab.source, editor.selectionStart),
+    end: sourceOffset(tab.source, editor.selectionEnd),
+  });
+  syncSourceTabs();
+}
+
+function updatePhysicalSourceCursor(event?: Event | HTMLTextAreaElement) {
+  const target = event instanceof HTMLTextAreaElement ? event : event?.target;
+  const editor = target instanceof HTMLTextAreaElement ? target : physicalSourceEditor.value;
+  if (!editor) return;
+  physicalSourceLine.value = cursorLine(editor);
+}
+
+function cursorLine(editor: HTMLTextAreaElement): number {
+  const offset = editor.selectionDirection === 'backward' ? editor.selectionStart : editor.selectionEnd;
+  return editor.value.slice(0, offset).split(/\r\n|\r|\n/).length;
+}
+
+function updateExpandedSourceCursor() {
+  if (sourceEditor.value) expandedSourceLine.value = cursorLine(sourceEditor.value);
+}
+
+function syncPhysicalSourceScroll() {
+  const editor = physicalSourceEditor.value;
+  if (!editor) return;
+  physicalSourceScrollTop.value = editor.scrollTop;
+  if (physicalSourceGutter.value) physicalSourceGutter.value.scrollTop = editor.scrollTop;
+  if (physicalSourceHighlight.value) {
+    physicalSourceHighlight.value.scrollTop = editor.scrollTop;
+    physicalSourceHighlight.value.scrollLeft = editor.scrollLeft;
+  }
+}
+
+async function navigateLocation(location: SourceLocation, evaluationId: string) {
+  if (location.file === null) {
+    openRootSourceTab();
+    const root = sourceTabStore.getByPath(currentFile.value ?? '');
+    const tab = root ?? sourceTabStore.getActive();
+    if (tab) {
+      if (!revealPhysicalSourceLine(location.line, location.column ?? 1)) {
+        error.value = 'The mapped line no longer exists in the original source.';
+        return;
+      }
+      error.value = '';
+    }
+    return;
+  }
+  let openedWindow: Window | null = null;
+  try {
+    const existing = sourceTabStore.getByPath(location.file);
+    if (existing && existing.source !== existing.savedSource) {
+      error.value = 'Save or discard changes in this source tab before navigating to a mapped line.';
+      return;
+    }
+    openedWindow = window.open('about:blank', '_blank');
+    if (!openedWindow) {
+      error.value = 'Unable to open the referenced worksheet. Allow pop-ups and try again.';
+      return;
+    }
+    openedWindow.opener = null;
+    const response = await post('local-worksheet', { path: location.file });
+    if (!response.ok) throw new Error(await response.text());
+    const opened = await response.json() as { path: string; content: string; fileRevision: string };
+    if (state.value.evaluating || acceptedWysiwyg.value?.evaluationId !== evaluationId) {
+      error.value = 'Source mapping changed while opening the file. Try again after calculation.';
+      openedWindow.close();
+      return;
+    }
+    if (!location.fileRevision || opened.fileRevision !== location.fileRevision) {
+      error.value = 'The source file changed since calculation. Recalculate before navigating.';
+      openedWindow.close();
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.search = new URLSearchParams({
+      path: opened.path,
+      mode: displayMode.value,
+      revision: opened.fileRevision,
+      line: String(location.line),
+      column: String(location.column ?? 1),
+    }).toString();
+    openedWindow.location.replace(url.href);
+    error.value = '';
+  } catch (cause) {
+    openedWindow?.close();
+    error.value = `Unable to open source location: ${cause instanceof Error ? cause.message : String(cause)}`;
+  }
+}
+
+async function navigateExpandedLine(expandedLine: number, action: 'primary' | 'callSite' | 'candidate' = 'primary', candidateIndex?: number) {
+  selectedExpandedLine.value = expandedLine;
+  if (!acceptedWysiwyg.value || state.value.evaluating
+    || acceptedWysiwyg.value.documentVersion !== state.value.documentVersion) {
+    error.value = 'Source mapping is not current. Wait for calculation to finish.';
+    return;
+  }
+  const origin = acceptedWysiwyg.value.expandedLines.find(line => line.number === expandedLine)?.origin;
+  if (action === 'primary' && origin?.kind === 'ambiguous') {
+    navigateSelectedCandidates();
+    return;
+  }
+  const resolved = resolveExpandedNavigation(acceptedWysiwyg.value, acceptedWysiwyg.value.evaluationId, {
+    evaluationId: acceptedWysiwyg.value.evaluationId,
+    expandedLine,
+    action,
+    candidateIndex,
+  });
+  if (!resolved) {
+    error.value = 'This expanded line has no verified editable source location.';
+    return;
+  }
+  await navigateLocation(resolved.location, acceptedWysiwyg.value.evaluationId);
+}
+
+function navigateSelectedExpanded(action: 'primary' | 'callSite') {
+  if (selectedExpandedLine.value !== null) void navigateExpandedLine(selectedExpandedLine.value, action);
+}
+
+function navigateSelectedCandidates() {
+  if (selectedExpandedLine.value === null || !acceptedWysiwyg.value) return;
+  const line = acceptedWysiwyg.value.expandedLines.find(item => item.number === selectedExpandedLine.value);
+  if (!line?.origin.candidates.length) return;
+  const choice = window.prompt(
+    `Choose candidate (1-${line.origin.candidates.length}):\n${line.origin.candidates.map((item, index) => `${index + 1}. ${item.file ?? 'root'}:${item.line}`).join('\n')}`,
+  );
+  const candidateIndex = choice ? Number(choice) - 1 : -1;
+  if (Number.isInteger(candidateIndex) && candidateIndex >= 0) {
+    void navigateExpandedLine(selectedExpandedLine.value, 'candidate', candidateIndex);
+  }
+}
+
+function blockInlineEditAllowed(id: string): boolean {
+  const block = lastBlocks.find(item => item.lineId === id);
+  if (!block?.evaluationId || block.expandedLine === undefined) return true;
+  return isDirectRootBlock(block);
+}
+
+function physicalLineLabel(block: RenderBlock): number | null {
+  const tab = activeSourceTab.value;
+  const line = acceptedWysiwyg.value?.expandedLines.find(item => item.number === block.expandedLine);
+  const location = line?.origin.primary;
+  if (!tab || !location || block.evaluationId !== acceptedWysiwyg.value?.evaluationId) return null;
+  if (location.file && tab.fileRevision !== location.fileRevision) return null;
+  if (tab.path && canonicalSourcePath(tab.path) !== canonicalSourcePath(currentFile.value ?? '')
+    && tab.source !== tab.savedSource) return null;
+  const matches = location.file
+    ? tab.path && canonicalSourcePath(tab.path) === canonicalSourcePath(location.file)
+    : currentFile.value
+      ? tab.path && canonicalSourcePath(tab.path) === canonicalSourcePath(currentFile.value)
+      : tab.path === null;
+  return matches ? location.line : null;
+}
+
+function isDirectRootBlock(block: RenderBlock): boolean {
+  if (!acceptedWysiwyg.value || acceptedWysiwyg.value.evaluationId !== block.evaluationId) return false;
+  const line = acceptedWysiwyg.value.expandedLines.find(item => item.number === block.expandedLine);
+  if (!line) return false;
+  const rootTab = sourceTabStore.getByPath(currentFile.value ?? '') ?? sourceTabStore.getActive();
+  const sourceLine = line.origin.primary && state.value.lines[line.origin.primary.line - 1];
+  return canInlineEdit(rootTab, currentFile.value ?? null, line.origin)
+    && sourceLine?.id === block.lineId && sourceLine.text === line.text;
+}
+
+function navigateExpandedLineForLineId(id: string) {
+  const block = lastBlocks.find(item => item.lineId === id);
+  if (block?.expandedLine !== undefined) void navigateExpandedLine(block.expandedLine);
+  else error.value = 'This output cannot be edited safely because its source ownership is not verified.';
+}
+
 const unsubscribe = worksheet.subscribe(value => {
   state.value = value;
+  const rootTab = currentFile.value
+    ? sourceTabStore.getByPath(currentFile.value)
+    : sourceTabStore.getActive()?.path === null
+      ? sourceTabStore.getActive()
+      : null;
+  if (rootTab) {
+    sourceTabStore.updateSource(rootTab.id, value.source);
+    syncSourceTabs();
+  }
+  if (!value.result) {
+    expandedProjection.value = null;
+    acceptedWysiwyg.value = null;
+  }
   if (value.result) {
     lastBlocks = value.result.blocks;
     evaluatedLines = new Map(value.lines.map(line => [line.id, line.text]));
@@ -631,6 +1076,17 @@ function message(event: MessageEvent) {
     frameReady = true;
     sendFrame();
     sendCompletions();
+  } else if (data.type === 'navigateExpanded' && Number.isInteger(data.expandedLine)
+    && typeof data.evaluationId === 'string'
+    && ['primary', 'callSite', 'candidate'].includes(data.action)
+    && (data.action !== 'candidate' || Number.isInteger(data.candidateIndex))) {
+    const current = acceptedWysiwyg.value;
+    if (!current || data.evaluationId !== current.evaluationId) return;
+    void navigateExpandedLine(
+      data.expandedLine,
+      data.action,
+      data.action === 'candidate' ? data.candidateIndex : undefined,
+    );
   } else if (showCode.value && !['save', 'heading'].includes(data.type)) {
     return;
   } else if (data.type === 'activate' && typeof data.id === 'string') {
@@ -650,6 +1106,10 @@ function message(event: MessageEvent) {
     const line = state.value.lines[data.line - 1];
     const cell = line && cellSources(line.text)?.[data.index];
     if (!line || !cell) return;
+    if (!blockInlineEditAllowed(line.id)) {
+      void navigateExpandedLineForLineId(line.id);
+      return;
+    }
     if (editing) editor.commit();
     const text = data.text.replace(/[\r\n]+/g, ' ');
     const source = state.value.source.slice(0, line.start + cell.start) + text + state.value.source.slice(line.start + cell.end);
@@ -696,10 +1156,18 @@ function message(event: MessageEvent) {
     }
   } else if (data.type === 'edit' && typeof data.id === 'string' && typeof data.session === 'string' && typeof data.text === 'string' &&
     Number.isInteger(data.sequence) && data.sequence > 0 && Number.isInteger(data.start) && Number.isInteger(data.end)) {
+    if (lineEdit?.session !== data.session && !blockInlineEditAllowed(data.id)) {
+      void navigateExpandedLineForLineId(data.id);
+      return;
+    }
     applyLineEdit(data.id, data.session, data.sequence, data.text, data.start, data.end);
   } else if (data.type === 'command' && ['greek', 'bold', 'italic'].includes(data.name) && typeof data.id === 'string' &&
     typeof data.session === 'string' && typeof data.text === 'string' && Number.isInteger(data.sequence) && data.sequence > 0 &&
     Number.isInteger(data.start) && Number.isInteger(data.end) && data.start >= 0 && data.end >= data.start && data.end <= data.text.length) {
+    if (lineEdit?.session !== data.session && !blockInlineEditAllowed(data.id)) {
+      void navigateExpandedLineForLineId(data.id);
+      return;
+    }
     // An unchanged result is still applied so the frame's pending sequence is acknowledged.
     const result = runTextCommand(data.name, { text: data.text, start: data.start, end: data.end });
     applyLineEdit(data.id, data.session, data.sequence, result?.text ?? data.text, result?.start ?? data.start, result?.end ?? data.end);
@@ -725,7 +1193,32 @@ function applyLineEdit(id: string, session: string, sequence: number, frameText:
   sendFrame();
 }
 window.addEventListener('message', message);
-worksheet.evaluate();
+const requestedPath = new URLSearchParams(window.location.search).get('path');
+if (requestedPath) void nextTick(() => openInitialWorksheet(requestedPath));
+else {
+  openRootSourceTab();
+  worksheet.evaluate();
+}
+
+async function openInitialWorksheet(path: string) {
+  try {
+    const response = await post('local-worksheet', { path });
+    if (!response.ok) throw new Error(await response.text());
+    const file = await response.json() as { path: string; content: string; fileRevision: string };
+    const params = new URLSearchParams(window.location.search);
+    const requestedRevision = params.get('revision');
+    if (requestedRevision && requestedRevision !== file.fileRevision)
+      throw new Error('The source file changed since calculation. Recalculate before navigating.');
+    loadWorksheet(file);
+    const line = Number(params.get('line'));
+    const column = Number(params.get('column') ?? '1');
+    if (Number.isInteger(line) && line > 0 && Number.isInteger(column) && column > 0) {
+      revealPhysicalSourceLine(line, column);
+    }
+  } catch (cause) {
+    error.value = `Unable to open worksheet: ${cause instanceof Error ? cause.message : String(cause)}`;
+  }
+}
 
 // Row that owns a 1-based source line: the last row starting at or before it.
 function rowForLine(rows: ReturnType<typeof frameRows>, line: number) {
@@ -901,6 +1394,7 @@ function commitAll() {
 
 function syncSourceScroll() {
   if (!sourceEditor.value) return;
+  expandedSourceScrollTop.value = sourceEditor.value.scrollTop;
   if (sourceGutter.value) sourceGutter.value.scrollTop = sourceEditor.value.scrollTop;
   if (sourceHighlight.value) {
     sourceHighlight.value.scrollTop = sourceEditor.value.scrollTop;
@@ -927,7 +1421,16 @@ watch(sourceEditor, (element, previous) => {
   if (previous) sourceResizeObserver.unobserve(previous);
   if (element) sourceResizeObserver.observe(element);
 });
-watch([() => state.value.source, unwrappedCode, showCode], () => { void nextTick(updateSourceLayout); });
+watch([() => state.value.source, expandedCodeText, unwrappedCode, showCode], () => {
+  void nextTick(() => {
+    updateExpandedSourceCursor();
+    void updateSourceLayout();
+  });
+});
+watch([physicalSourceViewVisible, () => activeSourceTab.value?.id, sourceTabs], () => {
+  if (showCode.value) sendFrame();
+  void nextTick(() => updatePhysicalSourceCursor());
+});
 
 async function changeDisplayMode(event: Event) {
   const mode = (event.target as HTMLSelectElement).value;
@@ -965,9 +1468,14 @@ async function changeDisplayMode(event: Event) {
 }
 
 function newFile() {
-  if (dirty.value && !window.confirm('Discard the current unsaved changes and start a new file?')) return;
+  if ((dirty.value || sourceTabs.value.some(tab => tab.source !== tab.savedSource))
+    && !window.confirm('Discard the current unsaved changes and start a new file?')) return;
   editor.commit();
+  for (const tab of [...sourceTabStore.getTabs()]) sourceTabStore.close(tab.id);
+  syncSourceTabs();
+  physicalSourceViewVisible.value = false;
   currentFile.value = undefined;
+  currentFileRevision.value = null;
   lastBlocks = [];
   evaluatedLines.clear();
   lastStyles = [];
@@ -983,6 +1491,7 @@ function newFile() {
   reportRequest++;
   reportHtml.value = '';
   worksheet.replaceSource('', { evaluate: false });
+  openRootSourceTab();
   editor.activate(worksheet.snapshot().lines[0].id);
   worksheet.evaluate();
   sendFrame();
@@ -1106,9 +1615,13 @@ async function exportPdf() {
 
 const folderOf = (path: string | undefined) => path?.replace(/[\\/][^\\/]*$/, '');
 
-function loadWorksheet(file: { path: string; content: string }) {
+function loadWorksheet(file: { path: string; content: string; fileRevision?: string }) {
   editor.commit();
+  for (const tab of [...sourceTabStore.getTabs()]) sourceTabStore.close(tab.id);
+  syncSourceTabs();
+  physicalSourceViewVisible.value = false;
   currentFile.value = file.path;
+  currentFileRevision.value = file.fileRevision ?? null;
   lastBlocks = [];
   evaluatedLines.clear();
   lastStyles = [];
@@ -1120,6 +1633,7 @@ function loadWorksheet(file: { path: string; content: string }) {
   lineEdit = undefined;
   savedSource.value = file.content;
   worksheet.replaceSource(file.content, { evaluate: false });
+  openRootSourceTab();
   editor.activate(worksheet.snapshot().lines[0].id);
   worksheet.evaluate();
   sendFrame();
@@ -1127,7 +1641,8 @@ function loadWorksheet(file: { path: string; content: string }) {
 }
 
 async function openFile() {
-  if (dirty.value && !window.confirm('Discard the current unsaved changes and open another file?')) return;
+  if ((dirty.value || sourceTabs.value.some(tab => tab.source !== tab.savedSource))
+    && !window.confirm('Discard the current unsaved changes and open another file?')) return;
   opening.value = true;
   try {
     const response = await post('local-worksheet/pick', {});
@@ -1143,7 +1658,8 @@ async function openFile() {
 
 async function openPath(path: string) {
   if (path === currentFile.value) return;
-  if (dirty.value && !window.confirm('Discard the current unsaved changes and open another file?')) return;
+  if ((dirty.value || sourceTabs.value.some(tab => tab.source !== tab.savedSource))
+    && !window.confirm('Discard the current unsaved changes and open another file?')) return;
   try {
     const response = await post('local-worksheet', { path });
     if (!response.ok) throw new Error(await response.text());
@@ -1162,25 +1678,128 @@ function downloadFile() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function writeFile(path: string) {
-  editor.commit();
-  const source = state.value.source;
-  const response = await post('local-worksheet/save', { path, content: source });
-  if (!response.ok) throw new Error(await response.text());
-  const reevaluate = path !== currentFile.value;
-  currentFile.value = path;
-  filename.value = path.split(/[\\/]/).pop() || path;
-  savedSource.value = source;
-  error.value = '';
-  if (reevaluate) worksheet.evaluate();
+async function writeFile(
+  path: string,
+  source: string,
+  expectedRevision: string | null = null,
+  options: { allowCreate?: boolean; overwrite?: boolean } = {},
+) {
+  const response = await post('local-worksheet/save', {
+    path,
+    content: source,
+    expectedRevision,
+    allowCreate: options.allowCreate ?? false,
+    overwrite: options.overwrite ?? false,
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    let detail: { code?: string; fileRevision?: string; message?: string } = {};
+    try { detail = JSON.parse(text); } catch { detail = { message: text }; }
+    const cause = new Error(detail.message || text || `Calcpad server returned ${response.status}.`) as Error & {
+      status: number;
+      code?: string;
+      fileRevision?: string;
+    };
+    cause.status = response.status;
+    cause.code = detail.code;
+    cause.fileRevision = detail.fileRevision;
+    throw cause;
+  }
+  return await response.json() as { path: string; fileRevision: string };
 }
 
 async function saveFile() {
   try {
-    if (currentFile.value) await writeFile(currentFile.value);
-    else await saveFileAs();
+    const active = activeSourceTab.value ?? sourceTabStore.getActive();
+    if (!active) {
+      await saveFileAs();
+      return;
+    }
+    if (!active.path) {
+      await saveFileAs();
+      return;
+    }
+    if (active.path === currentFile.value) {
+      editor.commit();
+      const source = state.value.source;
+      try {
+        const saved = await writeFile(active.path, source, active.fileRevision);
+        currentFileRevision.value = saved.fileRevision;
+        savedSource.value = source;
+        sourceTabStore.markSaved(active.id, source, saved.fileRevision);
+        syncSourceTabs();
+        error.value = '';
+      } catch (cause) {
+        await handleSaveConflict(active, cause);
+      }
+    } else {
+      try {
+        const source = active.source;
+        const saved = await writeFile(active.path, source, active.fileRevision);
+        sourceTabStore.markSaved(active.id, source, saved.fileRevision);
+        syncSourceTabs();
+        error.value = '';
+        worksheet.evaluate();
+      } catch (cause) {
+        await handleSaveConflict(active, cause);
+      }
+    }
   } catch (cause) {
     error.value = `Unable to save file: ${cause instanceof Error ? cause.message : String(cause)}`;
+  }
+}
+
+async function handleSaveConflict(
+  tab: SourceTab,
+  cause: unknown,
+) {
+  const conflict = cause as Error & { status?: number; code?: string; fileRevision?: string };
+  if (conflict.status !== 409 || !tab.path) {
+    throw cause;
+  }
+  if (conflict.code === 'REVISION_REQUIRED') {
+    const response = await post('local-worksheet', { path: tab.path });
+    if (!response.ok) throw new Error(await response.text());
+    const opened = await response.json() as { path: string; content: string; fileRevision: string };
+    if (opened.content === tab.savedSource) {
+      sourceTabStore.setRevision(tab.id, opened.fileRevision);
+      syncSourceTabs();
+      if (tab.path === currentFile.value) currentFileRevision.value = opened.fileRevision;
+      await saveFile();
+      return;
+    }
+  }
+  if (conflict.code === 'FILE_NOT_FOUND') {
+    if (window.confirm('The file was deleted outside this editor. Save As to create a new file?')) {
+      await saveFileAs();
+    }
+    return;
+  }
+  if (window.confirm('The file changed outside this editor. Reload it and replace this tab buffer?')) {
+    const response = await post('local-worksheet', { path: tab.path });
+    if (!response.ok) throw new Error(await response.text());
+    const opened = await response.json() as { path: string; content: string; fileRevision: string };
+    sourceTabStore.reload(tab.id, opened.content, opened.fileRevision);
+    syncSourceTabs();
+    if (tab.path === currentFile.value) {
+      savedSource.value = opened.content;
+      currentFileRevision.value = opened.fileRevision;
+      worksheet.replaceSource(opened.content, { evaluate: true });
+    }
+    return;
+  }
+  if (window.confirm('Keep your unsaved buffer and explicitly overwrite the external changes?')) {
+    const source = tab.source;
+    const saved = await writeFile(tab.path, source, tab.fileRevision, { overwrite: true });
+    sourceTabStore.markSaved(tab.id, source, saved.fileRevision);
+    syncSourceTabs();
+    if (tab.path === currentFile.value) {
+      editor.commit();
+      savedSource.value = source;
+      currentFileRevision.value = saved.fileRevision;
+    } else {
+      worksheet.evaluate();
+    }
   }
 }
 
@@ -1193,7 +1812,27 @@ async function saveFileAs() {
     }
     if (response.status === 204) return;
     if (!response.ok) throw new Error(await response.text());
-    await writeFile((await response.json()).path);
+    const destination = (await response.json()).path as string;
+    const active = activeSourceTab.value ?? sourceTabStore.getActive();
+    const source = active?.path === currentFile.value ? state.value.source : active?.source ?? state.value.source;
+    const saved = await writeFile(destination, source, null, { allowCreate: true });
+    if (active?.path && active.path !== currentFile.value) {
+      sourceTabStore.close(active.id);
+      sourceTabStore.openLoaded({ path: saved.path, content: source, fileRevision: saved.fileRevision });
+      syncSourceTabs();
+      worksheet.evaluate();
+      return;
+    }
+    editor.commit();
+    currentFile.value = destination;
+    currentFileRevision.value = saved.fileRevision;
+    filename.value = destination.split(/[\\/]/).pop() || destination;
+    savedSource.value = state.value.source;
+    if (active) sourceTabStore.close(active.id);
+    sourceTabStore.openRoot(state.value.source, destination, filename.value, saved.fileRevision);
+    syncSourceTabs();
+    error.value = '';
+    worksheet.evaluate();
   } catch (cause) {
     error.value = `Unable to save file: ${cause instanceof Error ? cause.message : String(cause)}`;
   }
@@ -1268,11 +1907,13 @@ const shortcuts: Array<[string, string]> = [
 ];
 
 function confirmUnload(event: BeforeUnloadEvent) {
-  if (!dirty.value) return;
+  if (!dirty.value && !sourceTabs.value.some(tab => tab.source !== tab.savedSource)) return;
   event.preventDefault();
   event.returnValue = '';
 }
 function openStandardEditor() {
+  if (sourceTabs.value.some(tab => tab.source !== tab.savedSource)
+    && !window.confirm('One or more source tabs have unsaved changes. Switch to the standard editor anyway?')) return;
   editor.commit();
   switchError.value = '';
   try {
@@ -1305,7 +1946,7 @@ watch(autoContents, enabled => {
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 let highlightAbort: AbortController | undefined;
 
-async function refreshSourceHighlight(source: string, path: string | undefined, controller: AbortController) {
+async function refreshSourceHighlight(source: string, path: string | undefined, controller: AbortController, physical = false) {
   try {
     const base = import.meta.env.VITE_SERVER_URL || window.location.origin;
     const response = await fetch(`${base}/api/calcpad/highlight`, {
@@ -1317,22 +1958,38 @@ async function refreshSourceHighlight(source: string, path: string | undefined, 
     if (!response.ok) throw new Error(`server returned ${response.status}`);
     const payload = await response.json() as { tokens?: HighlightToken[] };
     if (!Array.isArray(payload.tokens)) throw new Error('invalid response');
-    if (!controller.signal.aborted) highlightedSource.value = highlightSourceHtml(source, payload.tokens);
+    if (!controller.signal.aborted) {
+      const html = highlightSourceHtml(source, payload.tokens);
+      if (physical) physicalHighlightedSource.value = html;
+      else highlightedSource.value = html;
+    }
   } catch (err) {
     if (!controller.signal.aborted)
       highlightError.value = `Syntax highlighting unavailable: ${err instanceof Error ? err.message : String(err)}`;
   }
 }
 
-watch([() => state.value.source, currentFile, showCode], ([source, path, visible]) => {
+watch([
+  () => state.value.source,
+  currentFile,
+  showCode,
+  expandedCodeText,
+  physicalSourceViewVisible,
+  () => activeSourceTab.value?.source,
+  () => activeSourceTab.value?.path,
+], ([source, path, visible, expanded, physicalVisible, activeSource, activePath]) => {
   if (highlightTimer !== undefined) clearTimeout(highlightTimer);
   highlightAbort?.abort();
-  highlightedSource.value = highlightSourceHtml(source, []);
+  const physical = visible && physicalVisible && activeSource !== undefined;
+  const text = physical ? activeSource : visible ? expanded || source : source;
+  const sourcePath = physical ? activePath ?? undefined : path;
+  if (physical) physicalHighlightedSource.value = highlightSourceHtml(text, []);
+  else highlightedSource.value = highlightSourceHtml(text, []);
   highlightError.value = '';
-  if (visible && source.trim()) {
+  if (text.trim()) {
     const controller = new AbortController();
     highlightAbort = controller;
-    highlightTimer = setTimeout(() => void refreshSourceHighlight(source, path, controller), 120);
+    highlightTimer = setTimeout(() => void refreshSourceHighlight(text, sourcePath, controller, physical), 120);
   }
 }, { immediate: true });
 watch(highlightedSource, () => { void nextTick(syncSourceScroll); });
@@ -1378,6 +2035,11 @@ button { cursor: pointer; padding: 5px 8px; }
 .notice { background: #fff8df; color: #604d16; }
 .status { color: #536178; }
 .error { background: #fff1f1; color: #9a2020; }
+.source-tab-strip { display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 4px 8px; border-top: 1px solid #cbd6e5; border-bottom: 1px solid #cbd6e5; background: #f6f8fc; }
+.source-tab-strip button { border: 1px solid #cbd6e5; border-radius: 4px; background: #fff; color: #26374f; padding: 4px 8px; cursor: pointer; }
+.source-tab-strip button.active { border-color: #4c78a8; background: #edf5fd; }
+.source-tab-strip .source-tab-close { display: inline-block; margin-left: 6px; font-weight: bold; }
+.source-tab-strip .source-navigation { margin-left: 4px; }
 iframe, .source-view, .report-placeholder { flex: 1; min-width: 0; min-height: 0; border: 0; box-sizing: border-box; }
 .body { flex: 1; display: flex; min-height: 0; }
 .toolbar { display: inline-flex; gap: 4px; }
@@ -1401,7 +2063,9 @@ iframe, .source-view, .report-placeholder { flex: 1; min-width: 0; min-height: 0
 .source-view { display: flex; overflow: hidden; }
 .split-preview { border-left: 1px solid #cbd6e5; }
 .source-gutter { flex: none; overflow: hidden; padding: 24px 8px; text-align: right; white-space: pre; color: #788493; background: #f1f3f6; font: 14px/1.55 Consolas, monospace; }
+.source-gutter > div.active-source-line { background: rgba(38, 79, 120, 0.1); }
 .source-editor-stack { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #fff; }
+.physical-source-stack { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #fff; }
 .source-highlight,
 .source-editor,
 .source-mirror { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; margin: 0; border: 0; padding: 24px 12px; font: 14px/1.55 Consolas, monospace; tab-size: 4; white-space: pre; overflow: auto; }
@@ -1412,6 +2076,10 @@ iframe, .source-view, .report-placeholder { flex: 1; min-width: 0; min-height: 0
 .source-highlight { z-index: 0; pointer-events: none; color: #000; }
 .source-editor { z-index: 1; resize: none; color: transparent; caret-color: #172033; background: transparent; -webkit-text-fill-color: transparent; }
 .source-editor::selection { color: transparent; -webkit-text-fill-color: transparent; background: rgba(38, 79, 120, 0.35); }
+.physical-source-view { position: relative; }
+.source-current-line, .physical-source-current-line { position: absolute; z-index: 0; right: 0; left: 0; pointer-events: none; background: rgba(38, 79, 120, 0.1); }
+.physical-source-highlight { z-index: 1; color: #000; }
+.physical-source-view .physical-source-editor { z-index: 2; color: transparent; -webkit-text-fill-color: transparent; background: transparent; caret-color: #172033; }
 
 .source-highlight :deep(.cp-const) { color: #000; }
 .source-highlight :deep(.cp-operator), .source-highlight :deep(.cp-line-continuation), .source-highlight :deep(.cp-javascript) { color: #947016; }
@@ -1437,10 +2105,14 @@ iframe, .source-view, .report-placeholder { flex: 1; min-width: 0; min-height: 0
 </style>
 
 <style>
-html[data-theme="dark"] .source-view .source-editor-stack { background: #1e1e1e; }
+html[data-theme="dark"] .source-view .source-editor-stack,
+html[data-theme="dark"] .source-view .physical-source-stack { background: #1e1e1e; }
 html[data-theme="dark"] .source-view .source-gutter { background: #252526; color: #858585; }
 html[data-theme="dark"] .source-view .source-highlight { color: #d4d4d4; }
 html[data-theme="dark"] .source-view .source-editor { caret-color: #d4d4d4; }
+html[data-theme="dark"] .source-view .source-gutter > div.active-source-line,
+html[data-theme="dark"] .source-view .source-current-line,
+html[data-theme="dark"] .source-view .physical-source-current-line { background: rgba(255, 255, 255, 0.06); }
 html[data-theme="dark"] .source-view .source-highlight .cp-const { color: #d4d4d4; }
 html[data-theme="dark"] .source-view .source-highlight :is(.cp-operator, .cp-line-continuation, .cp-javascript) { color: #ecc860; }
 html[data-theme="dark"] .source-view .source-highlight .cp-bracket { color: #ff69b4; }

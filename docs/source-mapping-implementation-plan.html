@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Expanded source mapping and multi-file editing: implementation plan</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.55; }
+    body { max-width: 76rem; margin: auto; padding: 1.5rem; }
+    h1, h2, h3 { line-height: 1.2; }
+    h2 { margin-top: 2.5rem; border-bottom: 1px solid #8888; padding-bottom: .35rem; }
+    h3 { margin-top: 1.5rem; }
+    p, li { max-width: 95ch; }
+    a { color: light-dark(#0759a5, #8cbfff); }
+    code, pre { font-family: Consolas, monospace; }
+    code { overflow-wrap: anywhere; }
+    pre { overflow: auto; padding: 1rem; border: 1px solid #8888; border-radius: .4rem; }
+    table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+    th, td { border: 1px solid #8888; padding: .5rem; text-align: left; vertical-align: top; }
+    th { background: light-dark(#edf2f7, #252e38); }
+    .table-wrap { overflow-x: auto; }
+    .note { border-left: .3rem solid #4787c6; padding: .2rem 1rem; background: light-dark(#eff6fc, #182938); }
+    .warning { border-left-color: #b47520; background: light-dark(#fff7e9, #352a1a); }
+    .meta { color: light-dark(#485462, #c0c8d1); }
+    @media print { body { max-width: none; } a { color: inherit; } pre, table { break-inside: avoid; } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Expanded source mapping and multi-file editing</h1>
+  <p class="meta">Implementation plan · 22 December 2026 · P0 contracts frozen; later phases are proposed behavior</p>
+  <p>Provide matching expanded-code line numbers in the rendered and code views, and navigate generated content to its editable original source. Phases have explicit interfaces and can be developed against shared fixtures and mocks.</p>
+</header>
+
+<nav aria-label="Contents">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#decisions">Decisions and scope</a></li>
+    <li><a href="#baseline">Current code and constraints</a></li>
+    <li><a href="#contracts">Integration contracts</a></li>
+    <li><a href="#dependencies">Phase dependencies and ownership</a></li>
+    <li><a href="#phases">Phase work and success criteria</a></li>
+    <li><a href="#verification">Shared fixtures and verification</a></li>
+    <li><a href="#risks">Risk and release gates</a></li>
+  </ol>
+</nav>
+
+<section id="decisions">
+  <h2>1. Decisions and scope</h2>
+  <ul>
+    <li><strong>Numbering:</strong> Both rendered output and Full code use 1-based line numbers from the same macro-expanded, include-expanded input passed to the expression parser. Numbers identify static expanded lines, not loop iterations. They may repeat or skip in rendered output.</li>
+    <li><strong>Full code:</strong> The expanded projection is read-only. Selecting a line offers navigation to original source. The root document remains editable in its own source tab, including directives and definitions omitted by expansion.</li>
+    <li><strong>Included files:</strong> Open the original file in a separate in-app tab, at the mapped physical line. Save explicitly; on successful save, refresh the parent worksheet without losing its unsaved text.</li>
+    <li><strong>Macros:</strong> Navigate to the originating macro definition or body line by default, and offer navigation to the call site. Editing a definition affects all its calls. Never write substituted output back to source.</li>
+    <li><strong>Fallback:</strong> Unknown, mixed, synthetic or ambiguous origins are identified as such. Show verified candidate destinations where available; do not guess an editable location.</li>
+  </ul>
+  <p class="note">“Unwrapped code” currently means disabling visual line wrapping, not macro expansion. The implementation must give these controls distinct labels and preserve the ability to wrap long expanded lines.</p>
+  <p><strong>Out of scope:</strong> editing a flattened expansion, automatically saving every tab, changing Calcpad language semantics, remote file access, changing Report/PDF output, and a new cross-session persistence system. Preserve existing behavior unless this plan explicitly changes it.</p>
+</section>
+
+<section id="baseline">
+  <h2>2. Current code and constraints</h2>
+  <ul>
+    <li><a href="../CalcpadCE/Calcpad.Core/Tracing/MacroTrace.cs">MacroTrace.cs</a> already records source lines, included-file paths, macro definitions, expansion offsets and output lines. Include directives are omitted from its normal source-line list; rejected output can have output line <code>0</code>. Included <code>FileLine</code> refers to the content returned by the include delegate, not automatically to an unfiltered on-disk file.</li>
+    <li><a href="../CalcpadCE/Calcpad.Core/Parsers/MacroParser.cs">MacroParser.cs</a> records per-character origins when debugging is enabled. Macro argument, body and generated characters can have different origins on one expanded line. Existing trace data must be checked against the actual conversion include delegate and image-path rewriting before treating locations as exact.</li>
+    <li><a href="../CalcpadCE/Calcpad.Web/backend/Services/CalcpadService.cs">CalcpadService.cs</a> parses once, emits HTML and currently returns runtime trace rather than the macro trace. Its <code>forceUnwrappedCode</code> branch renders code, but a second independent request cannot prove that its includes match the rendered request.</li>
+    <li><a href="../CalcpadCE/Calcpad.Core/Parsers/ExpressionParser/ExpressionParser.cs">ExpressionParser.cs</a> emits source-line anchors used by other clients. Do not silently change the meaning of existing anchors; add a separate expanded-line identity where needed.</li>
+    <li><a href="../CalcpadCE/Calcpad.Web/frontend/calcpad-web/src/WysiwygApp.vue">WysiwygApp.vue</a>, <a href="../Calcpad.Web/frontend/calcpad-frontend/src/wysiwyg/worksheet.ts">worksheet.ts</a> and <a href="../CalcpadCE/Calcpad.Web/frontend/calcpad-web/src/wysiwyg-frame.html">wysiwyg-frame.html</a> currently project one canonical source document and group control/table rows. Existing row IDs and physical source offsets are not expanded-line identities.</li>
+    <li><a href="../CalcpadCE/Calcpad.Web/backend/Controllers/CalcpadController.cs">CalcpadController.cs</a> already has local worksheet read/save routes. The existing save overwrites and does not provide conflict detection; do not claim it is safe for conditional saves without extending it or adding a new route.</li>
+    <li><a href="../CalcpadCE/Calcpad.Web/frontend/calcpad-web/src/components/DocumentTabStrip.vue">DocumentTabStrip.vue</a> is prior art for tabs in the standard editor, but its API is coupled to that editor. Reuse it only if the coupling can be removed safely; otherwise use the same accessible interaction pattern.</li>
+  </ul>
+</section>
+
+<section id="contracts">
+  <h2>3. Integration contracts</h2>
+  <p>Phase 0 owns these contracts and fixtures. Freeze the version before independent implementation; any incompatible change requires updating all consumers and fixtures together. Names below are proposed, and serialized names are camelCase.</p>
+
+  <h3 id="compatibility-checklist">3.0 P0 compatibility checklist</h3>
+  <ul>
+    <li><strong>Freeze:</strong> the TypeScript request, response, location, origin, tab and save interfaces use <code>schemaVersion: 1</code> and camelCase names.</li>
+    <li><strong>Echo:</strong> every evaluation result is checked against the request <code>documentVersion</code>; stale or wrong-version responses are discarded.</li>
+    <li><strong>Indexing:</strong> physical source offsets are UTF-16, half-open and exclude CR; expanded lines are 1-based and sequential in parser input order.</li>
+    <li><strong>Ownership:</strong> unverified output has no fabricated line identity; macro mixed origins expose candidates and never collapse to one guessed primary location.</li>
+    <li><strong>Revisions:</strong> source tabs distinguish canonical path, unsaved buffer, saved buffer and opaque file revision; 409 conflict handling remains separate from ordinary overwrite.</li>
+    <li><strong>Fixtures:</strong> <code>basic-units</code>, <code>rich-output</code> and <code>mixed-origin-macro</code> are shared expected inputs, with exact offsets and origin kinds.</li>
+  </ul>
+
+  <h3 id="number-contract">3.1 Numbering and identity</h3>
+  <ul>
+    <li><code>expandedLine</code> is the 1-based position in the exact logical sequence sent to <code>ExpressionParser</code>, excluding internal line-number suffixes and line terminators. It is not a root source line, HTML element index or runtime iteration count.</li>
+    <li>One expanded line can produce zero, one or many rendered elements. Repeated loop output can share a number. Rendered elements without a verified expanded origin carry <code>null</code> and must not display a fabricated number.</li>
+    <li>Root-only directives or source constructs omitted by expansion appear only in original-source tabs, with physical numbers clearly distinguished from expanded numbers. Hidden or grouped expanded lines retain their actual expanded numbers; a grouped range must not imply that missing numbers rendered.</li>
+    <li><code>expandedLine</code> is valid only within one result. Never retain it as an identity after reevaluation. Source tab physical numbers are 1-based and are meaningful only in that file and revision.</li>
+  </ul>
+
+  <h3 id="evaluation-contract">3.2 Atomic WYSIWYG evaluation</h3>
+  <p>Add a separate opt-in JSON endpoint, proposed as <code>POST /api/calcpad/wysiwyg/evaluate</code>; leave <code>/convert</code> and its HTML response unchanged. It consumes the same settings, source path and image policy as the current WYSIWYG conversion. The response is a single result, not a combination of independently timed calls.</p>
+  <pre><code>type Location = { file: string | null; line: number; column: number | null };
+// file=null means the root buffer, including an unsaved or untitled root.
+// line and column are 1-based physical source positions; null column means whole line.
+type Origin = {
+  kind: "source" | "macro" | "ambiguous" | "unavailable";
+  primary: Location | null;
+  callSite: Location | null;
+  candidates: Location[];
+  reason: string | null;
+};
+type ExpandedLine = { number: number; text: string; origin: Origin };
+type WysiwygRequest = {
+  content: string; sourceFilePath: string | null;
+  documentVersion: number; includeLineAnchors: true;
+  inlineLocalImages: true;
+};
+type WysiwygResponse = {
+  schemaVersion: 1; documentVersion: number;
+  evaluationId: string; html: string;
+  expandedLines: ExpandedLine[];
+  completeness: "complete" | "incomplete";
+  diagnostics: { message: string; severity: "error" | "warning";
+                 expandedLine: number | null; location: Location | null }[];
+};</code></pre>
+  <ul>
+    <li>Each emitted expanded line has a unique positive sequential <code>number</code>, exactly corresponding to the parser input. The HTML has an explicit, independently named expanded-line attribute on addressable output; its numeric value must reference this array. Do not infer identity from DOM order or reuse <code>data-source-line</code> with a new meaning.</li>
+    <li>The HTML, expanded text, provenance and diagnostics come from one parse and the same include contents. Snapshot each included file's bytes for the evaluation; repeated reads of the same resolved file in that evaluation use that snapshot. Detect a changed or unreadable dependency before accepting the result and surface a retryable failure, not a success-shaped map.</li>
+    <li>Echo the request's <code>documentVersion</code>. The client also tracks the active root, request generation and dependency refresh generation; discard results if any has changed, even when source text is identical. <code>evaluationId</code> is opaque and unique per result, not a persisted source identity.</li>
+    <li><code>complete</code> is permitted only when all exposed expanded lines and anchors are mapped to the input sequence. If parsing stops, errors prevent trustworthy numbering, or an HTML node cannot be assigned, return <code>incomplete</code> and an explicit diagnostic; render only verified links and never claim full synchronization. Do not assign rejected trace entries with <code>OutputLine = 0</code> an expanded number.</li>
+    <li>A non-null included-file path is the canonical absolute path resolved by the server, not text from worksheet HTML. Preserve the mapping from filtered/transformed include lines to on-disk physical lines. If this cannot be proven, return an unavailable/ambiguous origin.</li>
+    <li><code>macro</code> has a verified definition/body location in <code>primary</code> and a verified <code>callSite</code> when known. Mixed origins may supply candidates; generated characters and failed resolution must not become guessed positions. Validate all response data before use.</li>
+    <li>Cancellation must abort or discard work; unexpected server errors are non-2xx with a user-visible error. Enforce request/response size limits consistently with existing server policy and test large documents without truncating maps silently.</li>
+  </ul>
+
+  <h3 id="editor-contract">3.3 Frontend projection and navigation</h3>
+  <ul>
+    <li>Keep the root source buffer and its physical offsets authoritative for root editing. Store expanded lines and sanitized HTML as a read-only projection of an accepted evaluation. Never call <code>replaceSource</code> with expanded text.</li>
+    <li>Rendered blocks carry <code>evaluationId</code> and <code>expandedLine: number | null</code> separately from existing source IDs and spans. Multiple elements may refer to a single number. Grouped control/table content must not borrow the first physical line's number for all output.</li>
+    <li>Frame messages contain only the current <code>evaluationId</code>, expanded number and requested action (<code>primary</code>, <code>callSite</code>, or candidate index). The host validates the frame window, current result and index, then resolves the destination from its own accepted map. Never trust a file path supplied by worksheet HTML or an iframe message.</li>
+    <li>Selecting an exact source line opens or focuses its tab and selects the 1-based physical line; source edits operate only on that tab. A macro offers the definition and call actions. If a location no longer exists in the loaded revision, report it and reevaluate rather than jumping to a nearby line.</li>
+    <li>Retain inline editing only when ownership is verified to be a single contiguous original-source span in the active editable document. Cross-file, generated, multi-origin and unverified control/table edits navigate to source instead. Table-cell editing follows the same rule.</li>
+    <li>Navigation and tab operations are keyboard-accessible and provide labels that distinguish expanded and original source numbers. Unknown locations explain why editing is unavailable.</li>
+  </ul>
+
+  <h3 id="tab-contract">3.4 Document tabs and saves</h3>
+  <p>One workspace has a fixed root worksheet evaluation context and independently editable source tabs. Activating an include tab does not replace the root evaluation or change the meaning of relative paths. Reopening the same canonical file focuses the existing tab and preserves its unsaved buffer.</p>
+  <pre><code>type SourceTab = {
+  id: string; path: string | null; title: string;
+  source: string; savedSource: string; fileRevision: string | null;
+  selection: { start: number; end: number }; // UTF-16 offsets
+};
+type OpenSource = { path: string };
+type OpenSourceResult = { path: string; content: string; fileRevision: string };
+type SaveSource = { path: string; content: string; expectedRevision: string };
+type SaveSourceResult = { path: string; fileRevision: string };</code></pre>
+  <ul>
+    <li><code>fileRevision</code> is an opaque server-issued version of the bytes read/written. Add version-aware read/save routes or extend existing routes compatibly; an existing file without a known revision must be re-read or explicitly confirmed before overwrite. An untitled root uses Save As, not this conditional-save contract.</li>
+    <li>A stale or missing expected revision returns a distinct conflict response, proposed HTTP <code>409</code>, without overwriting. Present reload, save elsewhere, or explicit overwrite choices; preserve the tab buffer on every failure. Define explicit overwrite and new-file creation as separate operations, not a magic missing revision.</li>
+    <li>Serialize compare-and-write operations for the same canonical path within the server and use the strongest practical filesystem primitives. Document and test platform limitations: unrelated external writers that do not cooperate can race a check; do not promise an atomic cross-process compare-and-swap where the OS cannot provide it.</li>
+    <li>On successful included-file save, mark only the saved revision clean, invalidate dependent evaluation state/cache as necessary and reevaluate each open root that depends on that path. Unsaved include buffers do not change the root result until saved; display that state. Saving the root evaluates its current buffer as usual.</li>
+    <li>Save As creates or switches the tab to the selected destination after successful write; it does not silently rewrite parent include directives. Warn that the parent still references the original file. Closing a dirty tab, opening a new root, switching to the standard editor, or leaving the page must not silently discard any tab's edits. If existing handoff can transfer only one document, warn before switching until a multi-tab handoff is implemented.</li>
+    <li>Maintain the current launcher, host/origin and local-file security boundaries. Validate canonical paths and worksheet file types on the server. Do not broaden file access or bypass existing protections to implement navigation.</li>
+  </ul>
+</section>
+
+<section id="dependencies">
+  <h2>4. Phase dependencies and ownership</h2>
+  <p>Solid arrows are integration prerequisites. Teams may develop against frozen fixtures and mocks before their upstream phase lands; merge and end-to-end release still follow the graph.</p>
+  <pre><code>P0 Contracts and fixtures
+  ├─&gt; P1 Engine provenance ─&gt; P2 Atomic evaluation ─&gt; P3 Expanded projection
+  ├─&gt; P4 Source tabs and navigation (mock evaluation map)
+  └─&gt; P5 Revision-aware save (mock tab/evaluation services)
+
+P2 + P3 + P4 + P5 ─&gt; P6 Integration, documentation and release</code></pre>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Phase</th><th>Owns</th><th>Consumes</th><th>Parallel boundary</th></tr></thead>
+    <tbody>
+      <tr><td>P0</td><td>Schema, fixtures, compatibility rules</td><td>Existing tests and parser behavior</td><td>Freeze first; appoint one contract owner.</td></tr>
+      <tr><td>P1</td><td>Core trace/provenance and parser anchor support</td><td>P0 fixtures</td><td>No frontend state or tab implementation.</td></tr>
+      <tr><td>P2</td><td>Server evaluation DTO and endpoint</td><td>P0, P1</td><td>Develop with a fake trace adapter until P1 lands.</td></tr>
+      <tr><td>P3</td><td>Read-only projection, row and frame numbering</td><td>P0, P2 response</td><td>Develop against P0 JSON fixtures.</td></tr>
+      <tr><td>P4</td><td>Tab state, source editing and navigation</td><td>P0 locations and tab contract</td><td>Use a mocked map and file adapter; coordinate shared shell changes with P3.</td></tr>
+      <tr><td>P5</td><td>Version-aware file operations and invalidation events</td><td>P0 file contract</td><td>Use mocked tab callbacks; avoid changing P4 state internals.</td></tr>
+      <tr><td>P6</td><td>Integration, regression tests and docs</td><td>P1–P5</td><td>Requires real implementations, not mocks.</td></tr>
+    </tbody>
+  </table></div>
+  <p>To minimize merge conflicts, put contracts and pure projection/tab logic in small modules with focused tests. Assign a single integrator for edits to <code>WysiwygApp.vue</code>, controller routes and the frame message dispatcher. Other phase owners expose typed functions and provide adapter patches rather than independently rewriting those shared files.</p>
+</section>
+
+<section id="phases">
+  <h2>5. Phase work and success criteria</h2>
+
+  <h3>P0 — Freeze contracts and shared examples</h3>
+  <p><strong>Deliver:</strong> versioned request/response types, location and tab contracts, fixture inputs and expected mappings, and a compatibility checklist. Confirm exact parser behavior for line continuations, include filtering, macro defaults and failed parsing; refine this proposal before freezing.</p>
+  <p><strong>Success:</strong> Every phase can compile or test against the same examples without an upstream implementation. Each field's indexing, nullability, ownership and stale-result behavior is specified. The fixture for a mixed-origin macro does not invent a single definition location.</p>
+
+  <h3>P1 — Preserve provenance through engine execution</h3>
+  <p><strong>Deliver:</strong> exact expanded-line identities and origin metadata tied to the actual macro parser output and expression-parser input. Capture the selected macro's definition and call chain where available; retain line mappings across include filtering, nested includes, line continuations and input substitution. Add a separate output anchor without changing existing consumers' anchors.</p>
+  <p><strong>Success:</strong> Engine tests prove every numbered emitted line matches the exact parser input; each source position refers to the real file/line, or is explicitly unavailable. Repeated calls and loops do not conflate distinct static expanded lines. Existing macro, expression and conversion tests remain green.</p>
+
+  <h3>P2 — Deliver one consistent evaluation</h3>
+  <p><strong>Deliver:</strong> the opt-in endpoint and DTO, including HTML, expanded source, provenance and diagnostics from one run. Capture include snapshots and handle changed dependencies, cancellation, failures and incomplete traces. Preserve <code>/convert</code>, report and existing standard-editor behavior.</p>
+  <p><strong>Success:</strong> Server tests assert the response contract, exact anchor references, complete/incomplete semantics and unchanged legacy responses. A dependency changed during evaluation cannot produce an accepted mixed-revision response. No headers are used to carry an unbounded line map.</p>
+
+  <h3>P3 — Display and align expanded lines</h3>
+  <p><strong>Deliver:</strong> a read-only Full code projection and frame numbering based exclusively on accepted expanded identities. Preserve sanitized shared HTML containers, scrolling, wrapping, hidden-line presentation, accessibility and existing report output. Surface incomplete evaluations without misleading numbers.</p>
+  <p><strong>Success:</strong> Fixture-driven UI tests assert rendered numbers reference the same expanded text shown in Full code, including repeated loop output, gaps and grouped blocks. A stale response never replaces the current projection. Root-only source constructs remain available in the original source tab.</p>
+
+  <h3>P4 — Open and edit original sources</h3>
+  <p><strong>Deliver:</strong> per-tab buffers, selections and dirty indicators; tab activation and closing; source navigation from code and rendered output; macro definition/call navigation; safe inline-edit gating. Integrate with file browser, New, Open, Save, Save As, download, shortcuts and standard-editor handoff without losing dirty tabs.</p>
+  <p><strong>Success:</strong> Mock-backed tests open a nested include at the correct physical line and navigate a macro to both definition and call. Multiple tabs retain independent edits, and reopening an already-open path does not discard them. Mixed or stale origins never modify the wrong source.</p>
+
+  <h3>P5 — Save with conflict handling and refresh</h3>
+  <p><strong>Deliver:</strong> versioned read/save operations, per-path save serialization, conflict UI and dependency invalidation. Connect successful saves to root reevaluation through a small event/callback contract. Preserve root and sibling tab buffers when refresh starts or fails.</p>
+  <p><strong>Success:</strong> Tests cover unchanged save, external modification, missing/deleted file, explicit overwrite, save failure, Save As, concurrent cooperating saves and stale evaluations. Saving an include refreshes every affected parent once; a failed save does not refresh or mark the tab clean.</p>
+
+  <h3>P6 — Integrate and release</h3>
+  <p><strong>Deliver:</strong> end-to-end integration, regression suite, direct documentation updates and any required rollout flag. Resolve contract differences rather than silently coercing results. Only expose the new mode by default once all acceptance gates pass.</p>
+  <p><strong>Success:</strong> A real nested worksheet can be opened, mapped, navigated, edited, explicitly saved and recalculated with matching visible expanded numbers. Existing single-file editing, output formatting, file handling, report/PDF and editor handoff regressions are checked. Document known platform limitations and fallback behavior.</p>
+</section>
+
+<section id="verification">
+  <h2>6. Shared fixtures and verification</h2>
+  <p>Place fixtures alongside existing WYSIWYG and engine tests; use temporary copies for save tests. Expected results must include exact expanded text, numbers, physical paths/lines and origin kinds—not merely screenshots or counts.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Case</th><th>Required assertion</th></tr></thead>
+    <tbody>
+      <tr><td>Single file and blank lines</td><td>Numbers match the same parser input; hidden and output-free lines do not shift unrelated anchors.</td></tr>
+      <tr><td>Two nested includes and filtered local sections</td><td>Every editable origin uses the correct on-disk file and physical line; source-only include directives are not assigned expanded numbers.</td></tr>
+      <tr><td>Multiline and inline macros; repeated calls</td><td>Expanded instances have correct distinct line numbers and call sites; definition edits are not applied to call text.</td></tr>
+      <tr><td>Arguments, defaults, nested macros and mixed origins</td><td>Verified definitions/calls or candidate list are returned; generated/default text does not receive a fabricated location.</td></tr>
+      <tr><td>Loops, conditionals, control blocks and tables</td><td>Repeated output refers to the static expanded line; skipped numbers are allowed; editing only occurs for safe ownership.</td></tr>
+      <tr><td>HTML containers, SVG, images and diagnostics</td><td>Rendering/sanitization is preserved; unanchored output and failed includes cannot navigate to a guessed source.</td></tr>
+      <tr><td>Staleness and errors</td><td>Delayed old responses, aborted requests, included-file changes and partial parses cannot replace a current verified map.</td></tr>
+      <tr><td>Multi-tab save and conflict</td><td>Dirty state survives switching, refresh and errors; explicit save updates parent; external change reports conflict.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Use existing test entry points after implementing relevant phases:</p>
+  <pre><code># Engine/server tests, from the repository root:
+.\.dotnet\dotnet.exe test .\CalcpadCE\Calcpad.Tests\Calcpad.Tests.csproj --filter "FullyQualifiedName~MacroTraceTests"
+
+# Shared frontend unit tests:
+Set-Location .\Calcpad.Web\frontend\calcpad-frontend
+npm run test:wysiwyg
+
+# Browser integration tests: start the local launcher first.
+Set-Location C:\temp\Calcpad_WYSIWYG\CalcpadCE\Calcpad.Web\frontend\calcpad-web
+$env:WYSIWYG_BASE_URL = 'http://127.0.0.1:5174'
+npm run test:wysiwyg
+npm run build</code></pre>
+  <p>Use targeted test filters during development, then run all directly affected engine, server and WYSIWYG suites for P6. The browser test requires a running local server and Chromium; see <a href="local-testing.md">local testing</a>. Adjust repository paths to the actual checkout.</p>
+</section>
+
+<section id="risks">
+  <h2>7. Risk and release gates</h2>
+  <ul>
+    <li><strong>Provenance fidelity:</strong> include delegates can filter local sections, substitute values or rewrite paths. Do not label transformed coordinates exact until the conversion path proves the translation to disk.</li>
+    <li><strong>Parser/runtime mismatch:</strong> loops and generated HTML can produce multiple nodes per input line or nodes with no reliable anchor. Never infer ownership from visual position or a root-line fallback.</li>
+    <li><strong>Unsafe edits:</strong> macro output may combine definition and call text. Read-only expansion and verified navigation are mandatory; disable direct edits when ownership is uncertain.</li>
+    <li><strong>Concurrent writes:</strong> protect against cooperating saves and detect observable external changes. State any remaining cross-process race accurately rather than promising unsupported guarantees.</li>
+    <li><strong>Stale data:</strong> a root version alone does not capture include changes. Invalidate based on dependencies and request generation, including saves that leave root text unchanged.</li>
+    <li><strong>Security:</strong> worksheet HTML is untrusted. Continue sanitization and iframe isolation, validate messages, and resolve navigation paths exclusively from the host's accepted server map.</li>
+    <li><strong>Rollout:</strong> until P6 passes, keep the existing mode available or gate the new path. Fail visibly on partial maps; do not label it synchronized when the contract is unmet.</li>
+  </ul>
+</section>
+</body>
+</html>

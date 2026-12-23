@@ -11,3 +11,6 @@ These Phase 0 fixtures define the minimum adapter parity gate:
 `basic-units.fixture.json` is the initial exit-gate fixture. `rich-output.fixture.json`
 is intentionally curated for later span/sanitization work; it must not enable
 unsupported multi-line/rich constructs before their mapping contract is present.
+`mixed-origin-macro.fixture.json` freezes expanded numbering and mixed-origin
+expectations for macros. It deliberately supplies candidates instead of
+inventing a single primary location.

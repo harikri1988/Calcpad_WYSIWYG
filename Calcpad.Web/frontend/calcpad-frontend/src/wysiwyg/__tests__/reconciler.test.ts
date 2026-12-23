@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 
 import { reconcileLines } from "../reconciler";
+import { projectPhysicalLines } from "../protocol";
 
 function ids() {
   let index = 0;
@@ -41,4 +44,24 @@ test("uses UTF-16 half-open offsets and excludes CR from CRLF lines", () => {
       { ordinal: 1, start: 3, end: 4, text: "b" },
     ],
   );
+});
+
+test("matches shared Phase 0 fixtures exactly", () => {
+  const fixtureDirectory = resolve(process.cwd(), "../../../Calcpad.Tests/WysiwygFixtures");
+  const fixtureNames = [
+    "basic-units.fixture.json",
+    "rich-output.fixture.json",
+    "mixed-origin-macro.fixture.json",
+  ];
+
+  for (const fixtureName of fixtureNames) {
+    const fixture = JSON.parse(readFileSync(resolve(fixtureDirectory, fixtureName), "utf8"));
+    const actual = projectPhysicalLines(fixture.source).map(({ ordinal, start, end, text }) => ({
+      ordinal,
+      start,
+      end,
+      text,
+    }));
+    assert.deepEqual(actual, fixture.expectedProjection, fixtureName);
+  }
 });

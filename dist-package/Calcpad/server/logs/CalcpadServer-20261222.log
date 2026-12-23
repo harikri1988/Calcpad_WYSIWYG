@@ -1,3 +1,0 @@
-[2026-12-22 20:28:02.090] [WARN] CALCPAD_API_TOKEN not set — /api is unauthenticated
-Any local process can reach this server. Expected only for development launches.
-[2026-12-22 20:28:02.549] [INFO] Now listening on: http://127.0.0.1:49762

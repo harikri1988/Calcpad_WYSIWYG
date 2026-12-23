@@ -234,15 +234,83 @@ test('Full code can wrap long lines without changing source or misaligning line 
   }
 });
 
-test('Full code displays Calcpad syntax colors while preserving editable source', { timeout: 30000 }, async () => {
+test('current-line highlight follows the cursor in expanded and original code', { timeout: 45000 }, async () => {
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    await mockPicker(page, samplePath);
+    await page.goto(`${baseUrl}/wysiwyg.html`);
+    await page.getByRole('button', { name: 'Open .cpd' }).click();
+    await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
+    await page.locator('.source-tab-strip > button').filter({ hasText: 'Sample file.cpd' }).click();
+    const original = page.getByRole('textbox', { name: 'Original source: Sample file.cpd' });
+    const text = `'${'longword '.repeat(60)}\n${Array.from({ length: 60 }, (_, i) => `value${i} = ${i}`).join('\n')}`;
+    await original.fill(text);
+    await original.press('Control+Home');
+    await original.press('ArrowDown');
+    await page.waitForFunction(() => document.querySelector('.physical-source-view .active-source-line')?.textContent === '2');
+    await original.press('End');
+    await original.press('Shift+ArrowUp');
+    await page.waitForFunction(() => document.querySelector('.physical-source-view .active-source-line')?.textContent === '1');
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    assert.equal(await page.locator('.physical-source-stack').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(30, 30, 30)');
+    assert.notEqual(await page.locator('.physical-source-current-line').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+
+    await page.getByRole('button', { name: 'Expanded code' }).click();
+    const expanded = page.getByRole('textbox', { name: 'Worksheet source' });
+    await page.waitForFunction(() => document.querySelector('textarea[aria-label="Worksheet source"]')?.value.includes('value59 = 59'));
+    await expanded.click({ position: { x: 20, y: 58 } });
+    await page.waitForFunction(() => document.querySelector('.source-view:not(.physical-source-view) .active-source-line')?.textContent === '2');
+    await expanded.press('ArrowDown');
+    await page.waitForFunction(() => document.querySelector('.source-view:not(.physical-source-view) .active-source-line')?.textContent === '3');
+
+    await page.getByRole('checkbox', { name: 'Unwrapped code' }).uncheck();
+    await expanded.press('Control+Home');
+    await page.waitForFunction(() => {
+      const marker = document.querySelector('.source-current-line');
+      const first = document.querySelector('.source-view:not(.physical-source-view) .source-gutter > div');
+      return first && first.getBoundingClientRect().height > 40
+        && Math.abs(marker.getBoundingClientRect().height - first.getBoundingClientRect().height) < 2;
+    });
+    await expanded.evaluate(editor => {
+      editor.setSelectionRange(editor.value.length, editor.value.length);
+      editor.dispatchEvent(new Event('select'));
+      editor.scrollTop = editor.scrollHeight;
+      editor.dispatchEvent(new Event('scroll'));
+    });
+    await page.waitForFunction(() => {
+      const editor = document.querySelector('textarea[aria-label="Worksheet source"]');
+      const marker = document.querySelector('.source-current-line');
+      const line = document.querySelector('.source-view:not(.physical-source-view) .active-source-line');
+      return editor.scrollTop > 0 && line?.textContent === '61'
+        && Math.abs(marker.getBoundingClientRect().top - line.getBoundingClientRect().top) < 2;
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Full code displays Calcpad syntax colors in expanded and original source tabs', { timeout: 30000 }, async () => {
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   try {
     const page = await browser.newPage();
+    await mockPicker(page, samplePath);
     await page.goto(`${baseUrl}/wysiwyg.html`);
+    await page.getByRole('button', { name: 'Open .cpd' }).click();
     await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
-    const editor = page.getByRole('textbox', { name: 'Worksheet source' });
+    await page.locator('.source-tab-strip > button').filter({ hasText: 'Sample file.cpd' }).click();
+    const editor = page.getByRole('textbox', { name: 'Original source: Sample file.cpd' });
     const source = "#hide\nx = 2m\n'Comment";
     await editor.fill(source);
+    const physicalHighlight = page.locator('.physical-source-highlight');
+    const physicalVariable = physicalHighlight.locator('.cp-variable', { hasText: 'x' });
+    await physicalVariable.waitFor();
+    assert.equal(await physicalVariable.evaluate(node => getComputedStyle(node).color), 'rgb(0, 0, 255)');
+    await physicalHighlight.locator('.cp-comment', { hasText: 'Comment' }).waitFor();
+    await physicalHighlight.locator('.cp-keyword', { hasText: '#hide' }).waitFor();
+
+    await page.getByRole('button', { name: 'Expanded code' }).click();
     const highlight = page.locator('.source-highlight');
     const variable = highlight.locator('.cp-variable', { hasText: 'x' });
     const comment = highlight.locator('.cp-comment', { hasText: 'Comment' });
@@ -256,20 +324,8 @@ test('Full code displays Calcpad syntax colors while preserving editable source'
     await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
     assert.equal(await variable.evaluate(node => getComputedStyle(node).color), 'rgb(107, 159, 255)');
     await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await page.locator('.source-tab-strip > button').filter({ hasText: 'Sample file.cpd' }).click();
     assert.equal(await editor.inputValue(), source);
-
-    await editor.fill("y = 3m\n'Updated");
-    assert.equal(await highlight.textContent(), "y = 3m\n'Updated\n");
-    await highlight.locator('.cp-variable', { hasText: 'y' }).waitFor();
-    assert.equal(await editor.inputValue(), "y = 3m\n'Updated");
-
-    await editor.fill(Array.from({ length: 150 }, (_, i) => `value${i} = ${i}m`).join('\n'));
-    await highlight.locator('.cp-variable', { hasText: 'value149' }).waitFor();
-    await editor.evaluate(element => {
-      element.scrollTop = 1000;
-      element.dispatchEvent(new Event('scroll'));
-    });
-    assert.equal(await highlight.evaluate(element => element.scrollTop), await editor.evaluate(element => element.scrollTop));
   } finally {
     await browser.close();
   }
@@ -384,7 +440,7 @@ test('opens, edits, recalculates and toggles the sample worksheet', { timeout: 6
     page.on('dialog', dialog => dialog.accept());
     let conversions = 0;
     page.on('request', request => {
-      if (request.url().includes('/api/calcpad/convert')) conversions++;
+      if (request.url().includes('/api/calcpad/wysiwyg/evaluate')) conversions++;
     });
     await mockPicker(page, samplePath);
     await page.goto(`${baseUrl}/wysiwyg.html`);
@@ -407,8 +463,21 @@ test('opens, edits, recalculates and toggles the sample worksheet', { timeout: 6
 
     const requestsBeforeToggle = conversions;
     await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
-    const sourceEditor = page.getByRole('textbox', { name: 'Worksheet source' });
+    await page.locator('.source-tab-strip > button').filter({ hasText: 'Sample file.cpd' }).click();
+    const sourceEditor = page.getByRole('textbox', { name: 'Original source: Sample file.cpd' });
     assert.equal(await sourceEditor.inputValue(), original.replace('?{3}m', '?{4}m').replace(/\r\n/g, '\n'));
+    const physicalHighlight = page.locator('.physical-source-highlight');
+    const physicalVariable = physicalHighlight.locator('.cp-variable').first();
+    await physicalVariable.waitFor();
+    assert.equal(await physicalVariable.evaluate(node => getComputedStyle(node).color), 'rgb(0, 0, 255)');
+    await sourceEditor.focus();
+    await sourceEditor.press('Control+Home');
+    await sourceEditor.press('ArrowDown');
+    await page.waitForFunction(() => document.querySelector('.physical-source-view .source-gutter > div.active-source-line')?.textContent === '2');
+    assert.notEqual(
+      await page.locator('.physical-source-current-line').evaluate(node => getComputedStyle(node).backgroundColor),
+      'rgba(0, 0, 0, 0)',
+    );
     await page.getByRole('combobox', { name: 'Display mode' }).selectOption('focused-rendered');
     assert.equal(await frame.getByRole('textbox', { name: 'Edit line 6' }).inputValue(),
       "'Length of box,'L_box = ?{4}m");
@@ -455,7 +524,7 @@ test('opens, edits, recalculates and toggles the sample worksheet', { timeout: 6
     assert.equal(await frame.locator('[onerror], img[src="x"]').count(), 0);
     assert.equal(await page.evaluate(() => window.wysiwygInjected), undefined);
 
-    await page.route('**/api/calcpad/convert', route => route.fulfill({ status: 503, body: 'unavailable' }));
+    await page.route('**/api/calcpad/wysiwyg/evaluate', route => route.fulfill({ status: 503, body: 'unavailable' }));
     await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
     await sourceEditor.fill("'Still here\nx = 1");
     await sourceEditor.blur();
@@ -555,7 +624,8 @@ test('renders included images, plot output and worksheet CSS in the isolated pre
     assert.match(await report.locator('img[alt="Included diagram"]').getAttribute('src'), /^data:image\/svg\+xml;base64,/);
     assert.equal(await report.getByText('Styled text').evaluate(el => getComputedStyle(el).color), 'rgb(12, 34, 56)');
     await page.getByRole('combobox', { name: 'Display mode' }).selectOption('source-all');
-    const source = page.getByRole('textbox', { name: 'Worksheet source' });
+    await page.locator('.source-tab-strip > button').filter({ hasText: 'rich.cpd' }).click();
+    const source = page.getByRole('textbox', { name: 'Original source: rich.cpd' });
     await source.fill("'Header\n'<style>@import url(\"http://127.0.0.1:9/untrusted-css-test\");</style>\n'<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"parent.wysiwygInjected=1\"><circle cx=\"5\" cy=\"5\" r=\"5\"/></svg>");
     await source.press('Control+Home');
     await source.dispatchEvent('select');

@@ -84,7 +84,7 @@ namespace Calcpad.Core
             if (!Debug) return string.Empty;
             var isFirstPass = _loops.Count == 0 || _loops.Peek().IsFirstPass;
             var idAttribute = isFirstPass ? $" id=\"line-{currentLine + 1}\"" : string.Empty;
-            return $"{idAttribute} data-source-line=\"{sourceLine}\" class=\"line\"";
+            return $"{idAttribute} data-output-line=\"{currentLine + 1}\" data-source-line=\"{sourceLine}\" class=\"line\"";
         }
 
         public void Parse(string sourceCode, bool calculate = true, bool getXml = true) =>

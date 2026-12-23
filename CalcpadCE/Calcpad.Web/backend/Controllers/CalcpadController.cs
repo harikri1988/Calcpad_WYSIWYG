@@ -11,6 +11,8 @@ using Calcpad.Highlighter.Snippets.Models;
 using Calcpad.Highlighter.Tokenizer;
 using Calcpad.Highlighter.Tokenizer.Models;
 using Calcpad.OpenXml;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
 
 namespace Calcpad.Server.Controllers
 {
@@ -24,6 +26,7 @@ namespace Calcpad.Server.Controllers
         private readonly RuntimeTraceCache _runtimeTraceCache;
         private readonly IWebHostEnvironment _environment;
         private static readonly LintIgnoreRegionParser _lintIgnoreRegionParser = new();
+        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _saveLocks = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Error code clients match on to offer the bundled-Chromium download.</summary>
         private const string BrowserNotFoundCode = "BROWSER_NOT_FOUND";
@@ -78,7 +81,9 @@ namespace Calcpad.Server.Controllers
             try
             {
                 var path = Path.GetFullPath(request.Path);
-                return Ok(new { path, content = System.IO.File.ReadAllText(path) });
+                var bytes = System.IO.File.ReadAllBytes(path);
+                var revision = ComputeFileRevision(bytes);
+                return Ok(new { path, content = System.IO.File.ReadAllText(path), fileRevision = revision });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
@@ -91,6 +96,10 @@ namespace Calcpad.Server.Controllers
             OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("CALCPAD_WYSIWYG_PICKER") == "1";
 
         private static readonly System.Text.UTF8Encoding Utf8Bom = new(true);
+        private static string ComputeFileRevision(byte[] bytes)
+        {
+            return Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        }
 
         /// <summary>Shows a native Open (image) or Save As dialog; only the local WYSIWYG launcher enables it.</summary>
         [HttpPost("local-file/pick")]
@@ -121,7 +130,9 @@ namespace Calcpad.Server.Controllers
         }
 
         [HttpPost("local-worksheet/save")]
-        public IActionResult SaveLocalWorksheet([FromBody] LocalSaveRequest request)
+        public async Task<IActionResult> SaveLocalWorksheet(
+            [FromBody] LocalSaveRequest request,
+            CancellationToken cancellationToken)
         {
             if (!IsWysiwygLauncher)
                 return StatusCode(501, "Saving is available from the Windows WYSIWYG launcher.");
@@ -129,16 +140,42 @@ namespace Calcpad.Server.Controllers
                 !string.Equals(Path.GetExtension(request.Path), ".cpd", StringComparison.OrdinalIgnoreCase))
                 return BadRequest("An absolute .cpd file path is required.");
 
+            var path = Path.GetFullPath(request.Path);
+            var gate = _saveLocks.GetOrAdd(path, static _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(cancellationToken);
             try
             {
-                var path = Path.GetFullPath(request.Path);
+                if (!System.IO.File.Exists(path))
+                {
+                    if (!request.AllowCreate && !request.Overwrite)
+                        return StatusCode(409, new { code = "FILE_NOT_FOUND", message = "The file no longer exists.", path });
+                }
+                else
+                {
+                    var currentRevision = ComputeFileRevision(System.IO.File.ReadAllBytes(path));
+                    if (!request.Overwrite)
+                    {
+                        if (string.IsNullOrWhiteSpace(request.ExpectedRevision))
+                            return StatusCode(409, new { code = "REVISION_REQUIRED", message = "Re-read the file before saving.", path, fileRevision = currentRevision });
+                        if (!CryptographicOperations.FixedTimeEquals(
+                                System.Text.Encoding.UTF8.GetBytes(request.ExpectedRevision),
+                                System.Text.Encoding.UTF8.GetBytes(currentRevision)))
+                            return StatusCode(409, new { code = "FILE_CONFLICT", message = "The file changed outside this editor.", path, fileRevision = currentRevision });
+                    }
+                }
+
                 System.IO.File.WriteAllText(path, request.Content ?? string.Empty, Utf8Bom);
-                return Ok(new { path });
+                var writtenRevision = ComputeFileRevision(System.IO.File.ReadAllBytes(path));
+                return Ok(new { path, fileRevision = writtenRevision });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 FileLogger.LogError("Saving local worksheet failed", ex);
                 return BadRequest($"Unable to save worksheet: {ex.Message}");
+            }
+            finally
+            {
+                gate.Release();
             }
         }
 
@@ -167,6 +204,56 @@ namespace Calcpad.Server.Controllers
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 return BadRequest($"Unable to read folder: {ex.Message}");
+            }
+        }
+
+        [HttpPost("wysiwyg/evaluate")]
+        [Consumes("application/json")]
+        public IActionResult EvaluateWysiwyg(
+            [FromBody] WysiwygEvaluationRequest request, CancellationToken cancellationToken)
+        {
+            if (request is null)
+                return BadRequest("Evaluation request is required.");
+            if (string.IsNullOrWhiteSpace(request.Content))
+                return BadRequest("Content is required.");
+            if (request.DocumentVersion < 0)
+                return BadRequest("A non-negative documentVersion is required.");
+            if (request.SourceFilePath is not null)
+            {
+                if (!Path.IsPathFullyQualified(request.SourceFilePath)
+                    || !string.Equals(Path.GetExtension(request.SourceFilePath), ".cpd", StringComparison.OrdinalIgnoreCase))
+                    return BadRequest("sourceFilePath must be an absolute .cpd path.");
+            }
+
+            try
+            {
+                var response = _calcpadService.EvaluateWysiwyg(
+                    request.Content,
+                    request.DocumentVersion,
+                    request.Settings,
+                    request.Theme,
+                    request.SourceFilePath,
+                    request.EnableUi,
+                    request.UiOverrides,
+                    inlineLocalImages: request.InlineLocalImages,
+                    cancellationToken);
+
+                var changedDependency = response.Diagnostics.Any(d =>
+                    d.Severity == "error" && d.Message.StartsWith("Included file changed during evaluation:", StringComparison.Ordinal));
+                return changedDependency ? StatusCode(409, response) : Ok(response);
+            }
+            catch (OperationCanceledException)
+            {
+                return StatusCode(499);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                FileLogger.LogError("WYSIWYG evaluation failed", ex);
+                return StatusCode(500, new { error = "WYSIWYG evaluation failed", message = ex.Message });
             }
         }
 
@@ -1076,6 +1163,22 @@ namespace Calcpad.Server.Controllers
     {
         public string Path { get; set; } = string.Empty;
         public string? Content { get; set; }
+        public string? ExpectedRevision { get; set; }
+        public bool AllowCreate { get; set; }
+        public bool Overwrite { get; set; }
+    }
+
+    public class WysiwygEvaluationRequest
+    {
+        public string Content { get; set; } = string.Empty;
+        public string? SourceFilePath { get; set; }
+        public int DocumentVersion { get; set; }
+        public bool IncludeLineAnchors { get; set; } = true;
+        public bool InlineLocalImages { get; set; } = true;
+        public Settings? Settings { get; set; }
+        public string Theme { get; set; } = "light";
+        public bool EnableUi { get; set; }
+        public Dictionary<string, string>? UiOverrides { get; set; }
     }
 
     public class CalcpadRequest
