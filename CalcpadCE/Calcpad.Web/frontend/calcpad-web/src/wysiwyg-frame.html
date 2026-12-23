@@ -7,8 +7,8 @@
 <style>
   body { position: relative; margin: 0; padding: 24px; color: #172033; background: white; font: 16px/1.5 system-ui, sans-serif; }
   #rows { margin-left: 3.5em; }
-  #line-numbers { position: absolute; left: 24px; top: 0; width: 2.7em; pointer-events: none; }
-  .line-number { position: absolute; right: 0; color: #788493; font: 12px/1.8 Consolas, monospace; }
+  #line-numbers { position: absolute; left: 24px; top: 0; width: 2.7em; z-index: 2; pointer-events: none; }
+  .line-number { position: absolute; right: 0; color: #788493; font: 12px/1.8 Consolas, monospace; pointer-events: auto; cursor: pointer; }
   #page-breaks { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; z-index: 1; }
   .page-break-marker { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed #d9480f; }
   .page-break-marker::after { content: 'PAGE BREAK'; position: absolute; right: 12px; top: -10px; padding: 1px 8px; border-radius: 9px; background: #d9480f; color: white; font: 600 10px/16px system-ui, sans-serif; letter-spacing: 0.06em; }
@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<div id="line-numbers" aria-hidden="true"></div>
+<div id="line-numbers" aria-label="Rendered line numbers"></div>
 <div id="page-breaks" aria-hidden="true"></div>
 <main id="rows" aria-label="Worksheet lines"></main>
 <script>
@@ -200,16 +200,36 @@
       const top = document.body.getBoundingClientRect().top;
       const numbers = document.createDocumentFragment();
       for (const entry of rendered) {
-        const first = entry.nodes.find(node => node instanceof Element && container.contains(node));
-        if (!first) continue;
-        const anchors = [first];
+        const anchors = entry.nodes.flatMap(node => node instanceof Element && container.contains(node)
+          ? [node, ...node.querySelectorAll('[data-expanded-line]')] : []);
         for (const node of anchors) {
-          if (node.hidden) continue;
+          if (!node.getClientRects().length) continue;
+          const expandedLine = node.dataset.expandedLine;
+          const label = node.dataset.lineLabel;
+          if (!expandedLine || label === '') continue;
           const number = document.createElement('span');
           number.className = 'line-number';
-          number.dataset.number = node.dataset.line;
-          number.textContent = node.dataset.line;
+          number.dataset.number = expandedLine;
+          number.dataset.evaluationId = node.dataset.evaluationId || '';
+          number.textContent = label || expandedLine;
           number.style.top = `${node.getBoundingClientRect().top - top}px`;
+          number.tabIndex = 0;
+          number.setAttribute('role', 'button');
+          number.setAttribute('aria-label', `Expanded line ${expandedLine}: navigate to original source`);
+          number.addEventListener('click', () => send('navigateExpanded', {
+            evaluationId: number.dataset.evaluationId,
+            expandedLine: Number(expandedLine),
+            action: 'primary',
+          }));
+          number.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            send('navigateExpanded', {
+              evaluationId: number.dataset.evaluationId,
+              expandedLine: Number(expandedLine),
+              action: 'primary',
+            });
+          });
           numbers.appendChild(number);
         }
       }
@@ -299,6 +319,14 @@
     range.selectNodeContents(parent);
     const fragment = range.createContextualFragment(part.html);
     for (const node of [...fragment.children]) {
+      if (part.expandedLine !== undefined && part.evaluationId) {
+        if (node instanceof Element) {
+          node.setAttribute('data-expanded-line', String(part.expandedLine));
+          node.setAttribute('data-evaluation-id', part.evaluationId);
+          node.dataset.lineLabel = part.lineLabel == null ? '' : String(part.lineLabel);
+          if (part.navigateSource) node.dataset.navigateSource = 'true';
+        }
+      }
       nodes.push(node);
       paths.push(part.containers);
       orders.push(part.order);
@@ -325,7 +353,7 @@
       const innerExpanded = expandedGroups.has(innerKey);
       const blank = isBlank(row) || isUnresolved(row) || entry?.inlineBlank || entry?.inlineUnknown ? sourcePlacement(index) : undefined;
       const sig = JSON.stringify([row.lineNumber, hidden ? row.text : '', row.hiddenLines, group, state.collapseHidden, innerExpanded,
-        row.parts.map(part => [part.order, part.containers]), row.evaluated, isBlank(row) || isUnresolved(row) ? blank : undefined]);
+        row.parts.map(part => [part.order, part.containers, part.lineLabel, part.navigateSource]), row.evaluated, isBlank(row) || isUnresolved(row) ? blank : undefined]);
       const replace = (nodes, paths = nodes.map(() => undefined), orders = nodes.map(() => 0)) => {
         if (entry) entry.nodes.forEach(node => node.remove());
         const firstRow = nodes.find(node => node instanceof Element && !node.dataset.group);
@@ -535,6 +563,15 @@
       drawing = true;
       draw();
       drawing = false;
+      return;
+    }
+    const mapped = event.target.closest('[data-expanded-line][data-evaluation-id]');
+    if (mapped && (state.readOnly || mapped.dataset.navigateSource === 'true')) {
+      send('navigateExpanded', {
+        evaluationId: mapped.dataset.evaluationId,
+        expandedLine: Number(mapped.dataset.expandedLine),
+        action: 'primary',
+      });
       return;
     }
     if (state.readOnly) return;

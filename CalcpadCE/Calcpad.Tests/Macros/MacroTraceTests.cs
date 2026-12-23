@@ -188,5 +188,57 @@ namespace Calcpad.Tests
                 File.Delete(path);
             }
         }
+
+        [Fact]
+        public void ExpandedLines_AssignSequentialNumbersWithoutRejectedLines()
+        {
+            var trace = Trace("beam = 2 m\n#def m$\n1\n#end def\nm$\nm$");
+
+            var lines = trace.ExpandedLines;
+            Assert.Equal([1, 2, 3], lines.Select(line => line.Number));
+            Assert.Equal(["beam = 2 m", "1", "1"], lines.Select(line => line.Text));
+            Assert.All(lines, line => Assert.NotNull(line.Origin));
+            Assert.Equal(MacroTraceOriginKind.Source, lines[0].Origin.Kind);
+            Assert.Equal(MacroTraceOriginKind.Macro, lines[1].Origin.Kind);
+            Assert.Equal(MacroTraceOriginKind.Macro, lines[2].Origin.Kind);
+            Assert.Equal(5, lines[1].Origin.CallSite.Line);
+            Assert.Equal(6, lines[2].Origin.CallSite.Line);
+            Assert.Equal(3, lines[1].Origin.Primary.Line);
+        }
+
+        [Fact]
+        public void ExpandedLines_ReportMixedMacroOriginsAsCandidates()
+        {
+            var trace = Trace("#def Repeat$(v)\n$v * 2\n#end def\nRepeat$(beam)\nRepeat$(beam)");
+
+            var lines = trace.ExpandedLines;
+            Assert.Equal([1, 2], lines.Select(line => line.Number));
+            Assert.All(lines, line => Assert.Equal(MacroTraceOriginKind.Ambiguous, line.Origin.Kind));
+            Assert.Equal(4, lines[0].Origin.CallSite.Line);
+            Assert.Equal(5, lines[1].Origin.CallSite.Line);
+            Assert.NotEmpty(lines[0].Origin.Candidates);
+            Assert.Contains(lines[0].Origin.Candidates,
+                location => location.Line == 2);
+        }
+
+        [Fact]
+        public void ExpandedLines_ArgumentOnlyMacroNavigatesToDefinition()
+        {
+            var line = Assert.Single(Trace("#def id$(x$) = x$\nid$(5)").ExpandedLines);
+            Assert.Equal(MacroTraceOriginKind.Macro, line.Origin.Kind);
+            Assert.Equal(1, line.Origin.Primary.Line);
+            Assert.Equal(2, line.Origin.CallSite.Line);
+        }
+
+        [Fact]
+        public void ExpandedLines_UnavailableWithoutDebugOrigins()
+        {
+            var trace = new MacroTrace();
+            var parser = new MacroParser { Trace = trace };
+            parser.Parse("#def m$ = 1\n#end def\nm$", out _, null, 0, false);
+
+            var line = Assert.Single(trace.ExpandedLines);
+            Assert.Equal(MacroTraceOriginKind.Unavailable, line.Origin.Kind);
+        }
     }
 }

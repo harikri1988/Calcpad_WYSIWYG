@@ -109,7 +109,7 @@ export function registerIncludeLinkProvider(resolveIncludeUri?: IncludeUriResolv
                 const url = await resolveIncludeUri(path);
                 if (!url) continue;
                 links.push({
-                    url,
+                    url: url.with({ fragment: `L${lineNumber},${parsed.pathStartCol + 1}` }),
                     tooltip: `Open ${path}`,
                     range: {
                         startLineNumber: lineNumber,

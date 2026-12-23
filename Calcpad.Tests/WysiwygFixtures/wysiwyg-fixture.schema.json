@@ -1,12 +1,24 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "WYSIWYG Phase 0 fixture",
+  "title": "WYSIWYG source-mapping Phase 0 fixture",
   "type": "object",
   "required": ["name", "source", "expectedProjection", "assertions"],
   "properties": {
     "name": { "type": "string", "minLength": 1 },
     "description": { "type": "string" },
     "source": { "type": "string" },
+    "expandedLines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["number", "text", "origin"],
+        "properties": {
+          "number": { "type": "integer", "minimum": 1 },
+          "text": { "type": "string" },
+          "origin": { "$ref": "#/$defs/origin" }
+        }
+      }
+    },
     "expectedProjection": {
       "type": "array",
       "minItems": 1,
@@ -29,6 +41,33 @@
         "versionEchoRequired": { "const": true },
         "renderedValuesContain": { "type": "array", "items": { "type": "string" } },
         "requiresSanitizedHtml": { "type": "boolean" }
+      }
+    }
+  },
+  "$defs": {
+    "location": {
+      "type": ["object", "null"],
+      "properties": {
+        "file": { "type": ["string", "null"] },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": ["integer", "null"], "minimum": 1 },
+        "fileRevision": { "type": ["string", "null"] }
+      },
+      "required": ["file", "line", "column"],
+      "additionalProperties": true
+    },
+    "origin": {
+      "type": "object",
+      "required": ["kind", "primary", "callSite", "candidates", "reason"],
+      "properties": {
+        "kind": { "enum": ["source", "macro", "ambiguous", "unavailable"] },
+        "primary": { "$ref": "#/$defs/location" },
+        "callSite": { "$ref": "#/$defs/location" },
+        "candidates": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/location" }
+        },
+        "reason": { "type": ["string", "null"] }
       }
     }
   }

@@ -41,12 +41,14 @@ source block, including inactive branches. Press Escape or leave the editor to
 recalculate. Other rows retain their previous output while editing and update
 after recalculation. Use **Display mode** to choose **Default** (the initial
 default, with adjacent hidden lines in expandable groups), **Working** (hidden lines in gray),
-**Full code** (editable source on the left and a read-only rendered preview on the right), or **Report** (print output
+**Full code** (expanded code on the left and a read-only rendered preview on the right), or **Report** (print output
 without hidden lines). Hidden lines, blank lines, and table-code controls appear
 in worksheet order. Edit raw HTML text without a source anchor in the worksheet
 or in Full code. Rendered views and Full code show
-source line numbers. Full code uses Calcpad syntax colors; if highlighting
-fails, the source remains editable and an error is displayed. Uncheck **Unwrapped code** to wrap long source lines. The preview recalculates when the source editor loses focus. Control-flow and table blocks are edited together, and
+line numbers. Expanded code and original-source tabs use Calcpad syntax colors;
+if highlighting fails, an error is displayed. The cursor's current line is highlighted
+in expanded code and editable original-source tabs. Uncheck **Unwrapped code** to wrap long expanded
+lines. Control-flow and table blocks are edited together, and
 their Working-view number identifies the start of the block.
 The editor always opens in **Default** mode. Explicit worksheet page breaks
 are marked in the editable rendered views. In Report, enable **Page view** to
@@ -107,6 +109,7 @@ PowerShell window:
 cd C:\temp\Calcpad_WYSIWYG\CalcpadCE\Calcpad.Web\frontend\calcpad-web
 $env:WYSIWYG_BASE_URL = 'http://127.0.0.1:5174'
 npm run test:wysiwyg
+node --test .\tests\source-mapping.test.mjs
 ```
 
 The test uses Chrome at its default Windows installation path. Set `BROWSER_PATH`
@@ -126,6 +129,12 @@ npm run build
 ```
 
 Lines that produce no output (#hide regions, #def, includes of definitions) appear in gray in their worksheet positions in Working mode; select a line to edit it. Default mode groups consecutive hidden lines into collapsed sections in the same positions; select a section to expand or collapse it and edit its lines. Empty source lines remain visible as blank lines.
+
+**Expanded source mapping.** Full code shows the read-only, macro-expanded parser input with 1-based expanded line numbers. The rendered view uses the same numbers; loops can repeat a number and non-rendering lines can be skipped. Select an expanded gutter number or a rendered block mapped to an included file to open it in a separate worksheet view, at the mapped line and in the current display mode. Root-source mappings continue to navigate within the current worksheet. Each worksheet view keeps its display mode independently. Use **Expanded code** to return to the expanded numbering.
+
+Macro output opens the definition where it is identifiable, with a **Macro call** action to return to the call site. For mixed origins, select a candidate; synthetic, incomplete or stale mappings are not guessed. Source files are opened only when their mapping and file revision are current. If an include changes after calculation, use **Recalculate** before navigating to it.
+
+Included files use version-aware Save. If an external writer has changed the file, the editor reports a conflict and offers reload or explicit overwrite rather than silently replacing on-disk content. Saving a changed include reevaluates the open root worksheet. Save is conditional for known revisions; missing revisions are re-read before an overwrite is attempted. Cooperative Windows writer races are serialized by the server, but unrelated processes may still race an OS file operation, so the application does not promise cross-process atomic compare-and-swap.
 
 **Table cells.** Click a rendered table cell to edit that cell's source (Enter saves, Esc cancels). Cells are editable only when each `<td>`/`<th>` opens and closes on the same source line; otherwise use the "Edit table code" link above the table to edit the whole block.
 

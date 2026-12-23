@@ -3,11 +3,55 @@ using Calcpad.Highlighter.Tokenizer;
 using Calcpad.Highlighter.Tokenizer.Models;
 using Calcpad.Server.Controllers;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Calcpad.Server.Services
 {
     /// <summary>Where a stepped <c>#UI</c> form stopped, returned in <c>X-Calcpad-Pause</c>.</summary>
     public sealed record PauseInfo(string? Next, string? Previous);
+
+    public sealed class WysiwygEvaluationResponse
+    {
+        public int SchemaVersion { get; init; } = 1;
+        public int DocumentVersion { get; init; }
+        public string EvaluationId { get; init; } = string.Empty;
+        public string Html { get; init; } = string.Empty;
+        public IReadOnlyList<WysiwygExpandedLine> ExpandedLines { get; init; } = [];
+        public string Completeness { get; init; } = "incomplete";
+        public IReadOnlyList<WysiwygDiagnosticDto> Diagnostics { get; init; } = [];
+    }
+
+    public sealed class WysiwygExpandedLine
+    {
+        public int Number { get; init; }
+        public string Text { get; init; } = string.Empty;
+        public WysiwygOrigin Origin { get; init; } = new();
+    }
+
+    public sealed class WysiwygOrigin
+    {
+        public string Kind { get; init; } = "unavailable";
+        public WysiwygLocation? Primary { get; init; }
+        public WysiwygLocation? CallSite { get; init; }
+        public IReadOnlyList<WysiwygLocation> Candidates { get; init; } = [];
+        public string? Reason { get; init; }
+    }
+
+    public sealed class WysiwygLocation
+    {
+        public string? File { get; init; }
+        public int Line { get; init; }
+        public int? Column { get; init; }
+        public string? FileRevision { get; init; }
+    }
+
+    public sealed class WysiwygDiagnosticDto
+    {
+        public string Message { get; init; } = string.Empty;
+        public string Severity { get; init; } = "error";
+        public int? ExpandedLine { get; init; }
+        public WysiwygLocation? Location { get; init; }
+    }
 
     public class CalcpadService
     {
@@ -195,6 +239,225 @@ namespace Calcpad.Server.Services
                 }
                 return string.Join(Environment.NewLine, lines);
             };
+        }
+
+        /// <summary>
+        /// Runs one atomic WYSIWYG evaluation and returns the P2 response DTO.
+        /// Includes are read once per canonical path and checked again before acceptance.
+        /// </summary>
+        public WysiwygEvaluationResponse EvaluateWysiwyg(
+            string calcpadContent,
+            int documentVersion,
+            Settings? settings = null,
+            string theme = "light",
+            string? sourceFilePath = null,
+            bool enableUi = false,
+            Dictionary<string, string>? uiOverrides = null,
+            bool inlineLocalImages = true,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(calcpadContent))
+                throw new ArgumentException("Content cannot be null or empty", nameof(calcpadContent));
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var snapshots = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            var filteredIncludeLines = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
+            string Include(string fileName, Queue<string> fields)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var canonical = Path.GetFullPath(fileName);
+                byte[] bytes;
+                try
+                {
+                    bytes = File.ReadAllBytes(canonical);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    FileLogger.LogError($"Error reading include file: {canonical}", ex);
+                    return $"' Error reading file: {canonical} - {ex.Message}";
+                }
+
+                if (!snapshots.TryAdd(canonical, bytes))
+                    bytes = snapshots[canonical];
+
+                using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                var filteredLines = new HashSet<int>();
+                var content = MacroParser.FilterIncludedContent(reader.ReadToEnd(), keepLineCount: true, filteredLines);
+                filteredIncludeLines[canonical] = filteredLines;
+                if (fields.Count == 0)
+                    return content;
+
+                var lines = content.Split(Environment.NewLine);
+                var lineBuilder = new StringBuilder();
+                for (var i = 0; i < lines.Length && fields.Count > 0; i++)
+                {
+                    if (MacroParser.TryGetIncludePath(lines[i].AsSpan().TrimStart(), out _, out _))
+                        continue;
+                    if (MacroParser.SetLineInputFields(lines[i], lineBuilder, fields, false))
+                        lines[i] = lineBuilder.ToString();
+                    lineBuilder.Clear();
+                }
+                return string.Join(Environment.NewLine, lines);
+            }
+
+            var coreSettings = settings ?? new Settings();
+            var macroTrace = new MacroTrace();
+            var macroParser = new MacroParser
+            {
+                Include = inlineLocalImages
+                    ? (fileName, fields) => PortableWorksheet.AbsoluteImagePaths(
+                        Include(fileName, fields), Path.GetDirectoryName(fileName)!,
+                        string.IsNullOrEmpty(sourceFilePath) ? null : Path.GetDirectoryName(sourceFilePath))
+                    : Include,
+                SkipIncludedLine = (file, line) =>
+                    filteredIncludeLines.TryGetValue(file, out var filteredLines) && filteredLines.Contains(line),
+                SourceFilePath = sourceFilePath,
+                Trace = macroTrace,
+                Debug = true,
+                DefaultMacroCalls = coreSettings.MacroCalls
+            };
+
+            macroParser.Parse(MetadataFooter.Remove(calcpadContent), out var outputText, null, 0, true);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var parser = new ExpressionParser
+            {
+                Settings = coreSettings,
+                SourceFilePath = sourceFilePath,
+                PathRoots = macroParser.PathRoots,
+                Debug = true,
+                EnableUi = enableUi,
+                UiOverrides = uiOverrides,
+                ShowErrorLines = true,
+                AllowDataWrite = false
+            };
+
+            parser.Parse(outputText, true, false);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var htmlResult = inlineLocalImages
+                ? WysiwygImages.Inline(parser.HtmlResult, sourceFilePath)
+                : parser.HtmlResult;
+            var html = WrapHtmlResult(htmlResult, theme, enableUi);
+            var snapshotRevisions = snapshots.ToDictionary(
+                item => item.Key,
+                item => System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(item.Value)).ToLowerInvariant(),
+                StringComparer.OrdinalIgnoreCase);
+            var expandedLines = macroTrace.ExpandedLines
+                .Select(line => new WysiwygExpandedLine
+                {
+                    Number = line.Number,
+                    Text = line.Text,
+                    Origin = MapOrigin(line.Origin, snapshotRevisions)
+                })
+                .ToArray();
+
+            var outputNumbers = new Dictionary<int, int>();
+            var nextNumber = 0;
+            foreach (var output in macroTrace.OutputLines)
+            {
+                if (output.OutputLine <= 0)
+                    continue;
+                nextNumber++;
+                outputNumbers[output.OutputLine] = nextNumber;
+            }
+
+            var evaluationId = Guid.NewGuid().ToString("N");
+            html = AddExpandedLineAttributes(html, evaluationId, outputNumbers);
+
+            var changedInclude = snapshots.Keys.FirstOrDefault(path =>
+            {
+                try
+                {
+                    return !snapshots[path].SequenceEqual(File.ReadAllBytes(path));
+                }
+                catch
+                {
+                    return true;
+                }
+            });
+
+            var diagnostics = macroParser.Errors
+                .Concat(parser.Errors)
+                .Select(error => new WysiwygDiagnosticDto
+                {
+                    Message = error.Message,
+                    Severity = "error",
+                    ExpandedLine = MapExpandedDiagnosticLine(error.OutputLine, outputNumbers),
+                    Location = null
+                })
+                .ToList();
+
+            if (changedInclude is not null)
+            {
+                diagnostics.Insert(0, new WysiwygDiagnosticDto
+                {
+                    Message = $"Included file changed during evaluation: {changedInclude}",
+                    Severity = "error",
+                    ExpandedLine = null,
+                    Location = null
+                });
+            }
+
+            var complete = macroTrace.IsComplete
+                && changedInclude is null
+                && expandedLines.Length == outputNumbers.Values.DefaultIfEmpty(0).Max()
+                && macroParser.Errors.Count == 0;
+
+            return new WysiwygEvaluationResponse
+            {
+                SchemaVersion = 1,
+                DocumentVersion = documentVersion,
+                EvaluationId = evaluationId,
+                Html = html,
+                ExpandedLines = expandedLines,
+                Completeness = complete ? "complete" : "incomplete",
+                Diagnostics = diagnostics
+            };
+        }
+
+        private static WysiwygOrigin MapOrigin(MacroTraceOrigin origin, IReadOnlyDictionary<string, string> snapshots)
+        {
+            return new()
+            {
+                Kind = origin.Kind.ToString().ToLowerInvariant(),
+                Primary = MapLocation(origin.Primary, snapshots),
+                CallSite = MapLocation(origin.CallSite, snapshots),
+                Candidates = origin.Candidates
+                    .Select(location => MapLocation(location, snapshots))
+                    .Where(location => location is not null)
+                    .Cast<WysiwygLocation>()
+                    .ToArray(),
+                Reason = origin.Reason
+            };
+        }
+
+        private static WysiwygLocation? MapLocation(MacroTraceLocation location, IReadOnlyDictionary<string, string> snapshots)
+        {
+            return location is null ? null : new WysiwygLocation
+            {
+                File = location.File,
+                Line = location.Line,
+                Column = location.Column,
+                FileRevision = location.File is not null && snapshots.TryGetValue(location.File, out var revision)
+                    ? revision
+                    : null
+            };
+        }
+
+        private static int? MapExpandedDiagnosticLine(int outputLine, IReadOnlyDictionary<int, int> outputNumbers) =>
+            outputLine > 0 && outputNumbers.TryGetValue(outputLine, out var number) ? number : null;
+
+        private static string AddExpandedLineAttributes(string html, string evaluationId, IReadOnlyDictionary<int, int> outputNumbers)
+        {
+            return Regex.Replace(html, @"data-output-line=""(?<line>\d+)""", match =>
+            {
+                if (!int.TryParse(match.Groups["line"].Value, out var outputLine)
+                    || !outputNumbers.TryGetValue(outputLine, out var expandedLine))
+                    return match.Value;
+                return $@"data-output-line=""{outputLine}"" data-evaluation-id=""{evaluationId}"" data-expanded-line=""{expandedLine}""";
+            });
         }
 
         /// <returns>Trace is what Core executed, recorded only when the run was in debug mode.</returns>

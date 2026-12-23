@@ -232,6 +232,8 @@ namespace Calcpad.Core
             _ => _macros.Count != 0
         };
         public Func<string, Queue<string>, string> Include;
+        /// <summary>Identifies filtered include lines by path and zero-based physical line number.</summary>
+        public Func<string, int, bool> SkipIncludedLine { get; set; }
         public string SourceFilePath { get; set; }
         private readonly List<CalcpadError> _errorList = new();
         public IReadOnlyList<CalcpadError> Errors => _errorList;
@@ -363,6 +365,9 @@ namespace Calcpad.Core
                     contentOffset = lineOffset + sourceLine.Length - lineContent.Length;
                     _sourceOffset += sourceLine.Length + 1;
                     ++fileLine;
+                    if (traceFile is not null && SkipIncludedLine?.Invoke(traceFile, fileLine) == true)
+                        continue;
+
                     if (Trace is not null)
                     {
                         traceText = sourceLine.ToString();
@@ -783,6 +788,24 @@ namespace Calcpad.Core
                 foreach (var _ in text.EnumerateLines())
                     ++count;
 
+                var macroCalls = expanded.Select(name =>
+                {
+                    var definitionIndex = -1;
+                    if (Trace is not null)
+                    {
+                        var definition = Trace.Macros.LastOrDefault(def =>
+                            string.Equals(def.Name, name, StringComparison.Ordinal) && !def.IsDuplicate);
+                        if (definition is not null)
+                            definitionIndex = definition.SourceIndex;
+                    }
+                    return new MacroTraceMacroCall
+                    {
+                        Name = name,
+                        DefinitionSourceIndex = definitionIndex,
+                        CallSiteSourceIndex = traceSource
+                    };
+                }).ToArray();
+
                 int index = 0, start = 0;
                 foreach (var line in text.EnumerateLines())
                 {
@@ -794,6 +817,7 @@ namespace Calcpad.Core
                         OutputLine = _parsedLineNumber,
                         ExpandedMacros = expanded,
                         SourceOffsets = Debug ? insertCode.Origins.ToArray(start, line.Length) : null,
+                        MacroCalls = macroCalls,
                         ContentIndex = index++,
                         ContentCount = count
                     });
@@ -850,7 +874,8 @@ namespace Calcpad.Core
 
         /// <summary>Drops #local sections and the <see cref="MetadataFooter"/> from included content.</summary>
         /// <param name="keepLineCount">Blank filtered lines instead of removing them.</param>
-        public static string FilterIncludedContent(string content, bool keepLineCount = false)
+        /// <param name="filteredLines">Receives zero-based line numbers removed by local section filtering.</param>
+        public static string FilterIncludedContent(string content, bool keepLineCount = false, ICollection<int> filteredLines = null)
         {
             if (string.IsNullOrEmpty(content))
                 return content;
@@ -858,8 +883,9 @@ namespace Calcpad.Core
             var isLocal = false;
             var lines = MetadataFooter.Remove(content, keepLineCount).Split(["\r\n", "\r", "\n"], StringSplitOptions.None);
             var outputLines = new List<string>(lines.Length);
-            foreach (var line in lines)
+            for (var i = 0; i < lines.Length; ++i)
             {
+                var line = lines[i];
                 bool keep;
                 if (Validator.IsKeyword(line, "#local"))
                 {
@@ -876,8 +902,12 @@ namespace Calcpad.Core
 
                 if (keep)
                     outputLines.Add(line);
-                else if (keepLineCount)
-                    outputLines.Add(string.Empty);
+                else
+                {
+                    filteredLines?.Add(i);
+                    if (keepLineCount)
+                        outputLines.Add(string.Empty);
+                }
             }
             return string.Join(Environment.NewLine, outputLines);
         }

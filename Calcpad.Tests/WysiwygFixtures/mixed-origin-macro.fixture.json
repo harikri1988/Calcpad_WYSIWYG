@@ -1,0 +1,62 @@
+{
+  "$schema": "./wysiwyg-fixture.schema.json",
+  "name": "mixed-origin-macro",
+  "description": "Frozen example: repeated macro output shares static expanded lines and mixed origin remains ambiguous rather than guessing one source location.",
+  "source": "#include sub/values.cpd\nbeam = 2 m\n#def Repeat(v)\n$v * 2\n#end def\nRepeat(beam)\nRepeat(beam)",
+  "expectedProjection": [
+    { "ordinal": 0, "start": 0, "end": 23, "text": "#include sub/values.cpd" },
+    { "ordinal": 1, "start": 24, "end": 34, "text": "beam = 2 m" },
+    { "ordinal": 2, "start": 35, "end": 49, "text": "#def Repeat(v)" },
+    { "ordinal": 3, "start": 50, "end": 56, "text": "$v * 2" },
+    { "ordinal": 4, "start": 57, "end": 65, "text": "#end def" },
+    { "ordinal": 5, "start": 66, "end": 78, "text": "Repeat(beam)" },
+    { "ordinal": 6, "start": 79, "end": 91, "text": "Repeat(beam)" }
+  ],
+  "expandedLines": [
+    {
+      "number": 1,
+      "text": "beam = 2 m",
+      "origin": {
+        "kind": "source",
+        "primary": { "file": null, "line": 2, "column": 1 },
+        "callSite": null,
+        "candidates": [],
+        "reason": null
+      }
+    },
+    {
+      "number": 2,
+      "text": "$v * 2",
+      "origin": {
+        "kind": "ambiguous",
+        "primary": null,
+        "callSite": { "file": null, "line": 6, "column": 1 },
+        "candidates": [
+          { "file": null, "line": 4, "column": 1 },
+          { "file": null, "line": 6, "column": 1 }
+        ],
+        "reason": "Macro body and argument characters have mixed origins"
+      }
+    },
+    {
+      "number": 3,
+      "text": "$v * 2",
+      "origin": {
+        "kind": "ambiguous",
+        "primary": null,
+        "callSite": { "file": null, "line": 7, "column": 1 },
+        "candidates": [
+          { "file": null, "line": 4, "column": 1 },
+          { "file": null, "line": 7, "column": 1 }
+        ],
+        "reason": "Macro body and argument characters have mixed origins"
+      }
+    }
+  ],
+  "assertions": {
+    "legacyAndAdapterEquivalent": true,
+    "versionEchoRequired": true,
+    "renderedValuesContain": ["m"],
+    "requiresSanitizedHtml": true
+  }
+}
